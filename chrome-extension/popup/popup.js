@@ -9,24 +9,23 @@
   const listEl = document.getElementById('filters-list');
   const toggleAllBtn = document.getElementById('toggle-all');
   let enabledMap = {};
+  let settings = {};
+  // Controls per filter id, so toggles update in place and the list keeps
+  // its scroll position.
+  const controls = {};
 
-  // Load saved state and render
-  chrome.storage.sync.get('enabledFilters', (result) => {
-    enabledMap = result.enabledFilters || getDefaults();
+  const { resolveEnabled, resolveSettings } = window.__INSTA_FILTER_STATE;
+
+  chrome.storage.sync.get(['enabledFilters', 'filterSettings'], (result) => {
+    enabledMap = resolveEnabled(result.enabledFilters);
+    settings = resolveSettings(result.filterSettings);
     render();
   });
-
-  function getDefaults() {
-    const defaults = {};
-    for (const f of FILTERS) {
-      defaults[f.id] = f.defaultEnabled;
-    }
-    return defaults;
-  }
 
   function render() {
     listEl.innerHTML = '';
     for (const filter of FILTERS) {
+      controls[filter.id] = {};
       const row = document.createElement('div');
       row.className = 'filter-row';
 
@@ -44,16 +43,24 @@
       info.appendChild(label);
       info.appendChild(desc);
 
+      if (filter.setting) {
+        const setting = renderSetting(filter);
+        controls[filter.id].select = setting.querySelector('select');
+        info.appendChild(setting);
+      }
+
       const toggle = document.createElement('label');
       toggle.className = 'toggle';
 
       const input = document.createElement('input');
       input.type = 'checkbox';
-      input.checked = enabledMap[filter.id] !== false;
+      input.checked = !!enabledMap[filter.id];
+      input.setAttribute('aria-label', filter.label);
+      controls[filter.id].input = input;
       input.addEventListener('change', () => {
         enabledMap[filter.id] = input.checked;
         save();
-        updateToggleAllBtn();
+        sync();
       });
 
       const slider = document.createElement('span');
@@ -70,22 +77,61 @@
     updateToggleAllBtn();
   }
 
+  function renderSetting(filter) {
+    const { key, label, choices } = filter.setting;
+    const wrap = document.createElement('label');
+    wrap.className = 'filter-setting';
+
+    const text = document.createElement('span');
+    text.textContent = label;
+
+    const select = document.createElement('select');
+    select.disabled = !enabledMap[filter.id];
+    for (const choice of choices) {
+      const option = document.createElement('option');
+      option.value = String(choice);
+      option.textContent = String(choice);
+      option.selected = settings[key] === choice;
+      select.appendChild(option);
+    }
+    select.addEventListener('change', () => {
+      settings[key] = Number(select.value);
+      save();
+    });
+
+    wrap.appendChild(text);
+    wrap.appendChild(select);
+    return wrap;
+  }
+
+  // Reflect enabledMap in the existing controls.
+  function sync() {
+    for (const filter of FILTERS) {
+      const { input, select } = controls[filter.id] || {};
+      if (input) input.checked = !!enabledMap[filter.id];
+      if (select) select.disabled = !enabledMap[filter.id];
+    }
+    updateToggleAllBtn();
+  }
+
+  function allEnabled() {
+    return FILTERS.every(f => enabledMap[f.id]);
+  }
+
   function updateToggleAllBtn() {
-    const allEnabled = FILTERS.every(f => enabledMap[f.id] !== false);
-    toggleAllBtn.textContent = allEnabled ? 'Disable All' : 'Enable All';
+    toggleAllBtn.textContent = allEnabled() ? 'Disable All' : 'Enable All';
   }
 
   toggleAllBtn.addEventListener('click', () => {
-    const allEnabled = FILTERS.every(f => enabledMap[f.id] !== false);
-    const newState = !allEnabled;
+    const newState = !allEnabled();
     for (const f of FILTERS) {
       enabledMap[f.id] = newState;
     }
     save();
-    render();
+    sync();
   });
 
   function save() {
-    chrome.storage.sync.set({ enabledFilters: enabledMap });
+    chrome.storage.sync.set({ enabledFilters: enabledMap, filterSettings: settings });
   }
 })();

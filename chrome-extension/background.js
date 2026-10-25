@@ -1,25 +1,17 @@
 /**
- * Service worker — sets default preferences on install.
+ * Service worker — fills in defaults on install and update.
+ * Existing choices are kept. Filters added since the last version get their
+ * default, except for someone who had switched every filter off.
  */
 
+importScripts('shared/filters.js');
+
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.sync.get('enabledFilters', (result) => {
-    if (!result.enabledFilters) {
-      // Set all filters enabled by default
-      chrome.storage.sync.set({
-        enabledFilters: {
-          reels: true,
-          ads: true,
-          explore: true,
-          suggestedPosts: true,
-          stories: true,
-          shopping: true,
-          likeCounts: true,
-          suggestedAccounts: true,
-          threadsPromos: true,
-          notificationBadges: true,
-        },
-      });
-    }
+  const { resolveEnabled, resolveSettings } = self.__INSTA_FILTER_STATE;
+  chrome.storage.sync.get(['enabledFilters', 'filterSettings'], (result) => {
+    chrome.storage.sync.set({
+      enabledFilters: resolveEnabled(result.enabledFilters),
+      filterSettings: resolveSettings(result.filterSettings),
+    });
   });
 });
