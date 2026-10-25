@@ -132,3 +132,31 @@ footer {
 .toggle-all-btn:hover {
   background: #efefef;
 }
+
+/* Numeric setting under a filter (daily time limit) */
+.filter-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #737373;
+}
+
+.filter-setting select {
+  padding: 2px 4px;
+  border: 1px solid #dbdbdb;
+  border-radius: 6px;
+  background: white;
+  color: #262626;
+  font-size: 12px;
+}
+
+.filter-setting select:disabled {
+  opacity: 0.5;
+}
+
+#filters-list {
+  max-height: 460px;
+  overflow-y: auto;
+}

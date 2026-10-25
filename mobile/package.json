@@ -3,11 +3,18 @@
   "version": "1.0.0",
   "main": "index.ts",
   "scripts": {
+    "prestart": "node ../scripts/sync-shared.js",
     "start": "expo start",
+    "preandroid": "node ../scripts/sync-shared.js",
     "android": "expo run:android",
+    "preios": "node ../scripts/sync-shared.js",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "build:android": "eas build --profile preview:local --platform android --local"
+    "prebuild:android": "node ../scripts/sync-shared.js",
+    "build:android": "eas build --profile preview:local --platform android --local",
+    "sync-shared": "node ../scripts/sync-shared.js",
+    "check-shared": "node ../scripts/sync-shared.js --check",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

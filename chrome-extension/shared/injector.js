@@ -1,282 +1,1200 @@
 /**
- * Instagram distraction filter injection engine.
- * Handles CSS injection and MutationObserver-based JS filtering.
+ * Instagram distraction filter engine.
+ *
+ * SOURCE OF TRUTH. After editing, run `node scripts/sync-shared.js`. It copies
+ * this file into the Chrome extension and bundles it into the mobile app, so
+ * the two never drift apart.
  *
  * Usage:
- *   initFilters(FILTERS, enabledMap)  — start filtering
- *   updateFilters(enabledMap)         — toggle filters without reload
- *   destroyFilters()                  — remove all filters and observers
+ *   initFilters(FILTERS, enabledMap, settings)  start filtering (safe to call twice)
+ *   updateFilters(enabledMap, settings)         apply new toggles without reload
+ *   destroyFilters()                            remove all filters and observers
+ *   notify(message)                             show a short toast
  */
 
-(function () {
+(function (root) {
   'use strict';
 
+  if (!root || root.__INSTA_INJECTOR) return;
+
+  const STYLE_ID = 'insta-no-distraction-styles';
+  const HIDDEN_ATTR = 'data-ind-hidden';
+  const TEXT_ATTR = 'data-ind-text';
+  const UI_ATTR = 'data-ind-ui';
+  const NARROW_QUERY = '(max-width: 767px)';
+  const FOLLOWING_URL = '/?variant=following';
+  const GESTURE_WINDOW_MS = 3000;
+  const MAX_TEXT_LENGTH = 80;
+  const HAS_RE = /:has\(/;
+  const KEYS = {
+    usage: 'ind-usage-v1',
+    bounces: 'ind-bounces',
+    redirectLog: 'ind-redirect-log-',
+    redirectOff: 'ind-redirect-off-',
+    toast: 'ind-toast',
+  };
+
+  let filters = [];
+  let enabled = {};
+  let settings = {};
+  let plan = emptyPlan();
+  let seen = new WeakMap();
+  let cutoffs = [];
+
+  let started = false;
+  let listening = false;
   let styleEl = null;
   let observer = null;
-  let currentFilters = [];
-  let currentEnabled = {};
-  const STYLE_ID = 'insta-no-distraction-styles';
-  const PROCESSED_ATTR = 'data-ind-processed';
+  let headObserver = null;
+  let urlTimer = null;
+  let tickTimer = null;
+  let scheduled = false;
+  let fullPassPending = false;
+  const pending = new Set();
 
-  // ── CSS Injection ──
+  let tickCount = 0;
+  let lastHref = '';
+  let lastAllowedUrl = null;
+  let shieldOn = false;
+  let lastGesture = 0;
+  let lastGestureTarget = null;
+  let lastNarrow = null;
+  const memoryStore = {};
 
-  function buildCSS(filters, enabledMap) {
-    const rules = [];
+  let toastEl = null;
+  let toastTimer = null;
+  let limitEl = null;
+  let limitShown = false;
+  let unsavedSeconds = 0;
+  let lastTickAt = 0;
+
+  // ── Small utilities ──
+
+  function safe(fn) {
+    try { return fn(); } catch (e) { return undefined; }
+  }
+
+  function storageGet(area, key) {
+    const value = safe(() => root[area].getItem(key));
+    if (value !== undefined && value !== null) return value;
+    const memKey = area + ':' + key;
+    return Object.prototype.hasOwnProperty.call(memoryStore, memKey) ? memoryStore[memKey] : null;
+  }
+
+  function storageSet(area, key, value) {
+    memoryStore[area + ':' + key] = value;
+    safe(() => root[area].setItem(key, value));
+  }
+
+  function storageRemove(area, key) {
+    delete memoryStore[area + ':' + key];
+    safe(() => root[area].removeItem(key));
+  }
+
+  // True only when sessionStorage survives a reload. Redirect loop guards
+  // depend on it, so features that redirect stay off without it.
+  function sessionPersists() {
+    return !!safe(() => {
+      root.sessionStorage.setItem('ind-probe', '1');
+      root.sessionStorage.removeItem('ind-probe');
+      return true;
+    });
+  }
+
+  function readJson(area, key, fallback) {
+    const raw = storageGet(area, key);
+    if (!raw) return fallback;
+    const parsed = safe(() => JSON.parse(raw));
+    return parsed === undefined ? fallback : parsed;
+  }
+
+  function mediaMatches(query) {
+    return !!safe(() => root.matchMedia(query).matches);
+  }
+
+  function isNarrow() {
+    if (mediaMatches(NARROW_QUERY)) return true;
+    // Early in page load some WebViews evaluate media queries against a
+    // default 980px layout. Window and screen width are reliable sooner.
+    const width = safe(() => root.innerWidth) || 0;
+    const screenWidth = safe(() => root.screen.width) || 0;
+    return (width > 0 && width < 768) || (screenWidth > 0 && screenWidth < 768);
+  }
+
+  function makeEl(tag, styles, text) {
+    const el = document.createElement(tag);
+    Object.assign(el.style, styles);
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  // ── State ──
+
+  function emptyPlan() {
+    return {
+      css: [],
+      selectorRules: [],
+      repeatRules: [],
+      textRules: [],
+      blockRules: [],
+      features: new Set(),
+      hasMediaCss: false,
+    };
+  }
+
+  function buildPlan() {
+    const next = emptyPlan();
     for (const filter of filters) {
-      if (!enabledMap[filter.id]) continue;
-      for (const selector of (filter.css || [])) {
-        rules.push(`${selector} { display: none !important; }`);
+      if (!enabled[filter.id]) continue;
+      for (const entry of filter.css || []) {
+        const item = Object.assign({}, typeof entry === 'string' ? { selector: entry } : entry);
+        item.checkAncestor = HAS_RE.test(item.selector);
+        if (item.media) next.hasMediaCss = true;
+        next.css.push(item);
+      }
+      const js = filter.js || {};
+      for (const rule of js.selectors || []) {
+        const copy = Object.assign({ filterId: filter.id }, rule);
+        // :has() rules depend on descendants, and repeat rules care about
+        // changes inside their element, so new content must recheck ancestors.
+        copy.checkAncestor = !!rule.repeat || HAS_RE.test(rule.selector);
+        (rule.repeat ? next.repeatRules : next.selectorRules).push(copy);
+      }
+      for (const rule of js.textMatchers || []) {
+        next.textRules.push(Object.assign({ filterId: filter.id }, rule));
+      }
+      for (const rule of filter.block || []) {
+        next.blockRules.push({ filter, rule });
+      }
+      for (const name of filter.features || []) next.features.add(name);
+    }
+    return next;
+  }
+
+  // Defaults come from shared/filters.js, which always loads first, so every
+  // caller fills in missing choices the same way.
+  function applyState(enabledMap, settingsMap) {
+    const resolver = root.__INSTA_FILTER_STATE;
+    enabled = resolver.resolveEnabled(enabledMap, filters);
+    settings = resolver.resolveSettings(settingsMap, filters);
+    plan = buildPlan();
+  }
+
+  function stateKey() {
+    return JSON.stringify([enabled, settings]);
+  }
+
+  function featureOn(name) {
+    return plan.features.has(name);
+  }
+
+  // ── CSS injection ──
+
+  function buildCSS() {
+    return plan.css.map(({ selector, media }) => {
+      const rule = selector + ' { display: none !important; }';
+      return media ? '@media ' + media + ' { ' + rule + ' }' : rule;
+    }).join('\n');
+  }
+
+  function injectCSS() {
+    safe(() => {
+      if (!styleEl || !styleEl.isConnected) {
+        styleEl = document.getElementById(STYLE_ID) || document.createElement('style');
+        styleEl.id = STYLE_ID;
+        if (!styleEl.isConnected) (document.head || document.documentElement).appendChild(styleEl);
+      }
+      styleEl.textContent = buildCSS();
+    });
+  }
+
+  // ── Hiding and revealing ──
+
+  function isPageRoot(el) {
+    return el === document.body || el === document.documentElement ||
+      !!(el.matches && el.matches('main, [role="main"], nav, [role="navigation"]'));
+  }
+
+  function hide(el) {
+    if (!el || el.nodeType !== 1 || isPageRoot(el)) return;
+    el.setAttribute(HIDDEN_ATTR, '1');
+    el.style.setProperty('display', 'none', 'important');
+  }
+
+  function hideKeepSpace(el) {
+    if (!el || el.nodeType !== 1) return;
+    el.setAttribute(HIDDEN_ATTR, '1');
+    el.style.setProperty('visibility', 'hidden', 'important');
+  }
+
+  function replaceText(el, node, replacement) {
+    if (!node || node.nodeValue === replacement) return;
+    if (!el.hasAttribute(TEXT_ATTR)) el.setAttribute(TEXT_ATTR, node.nodeValue);
+    node.nodeValue = replacement;
+  }
+
+  function restoreText(el) {
+    const original = el.getAttribute(TEXT_ATTR);
+    el.removeAttribute(TEXT_ATTR);
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3 && node.nodeValue.trim()) {
+        node.nodeValue = original;
+        break;
       }
     }
-    return rules.join('\n');
   }
 
-  function injectCSS(cssText) {
-    if (!styleEl) {
-      styleEl = document.createElement('style');
-      styleEl.id = STYLE_ID;
-      (document.head || document.documentElement).appendChild(styleEl);
+  function revealAll() {
+    document.querySelectorAll('[' + HIDDEN_ATTR + ']').forEach(el => {
+      el.removeAttribute(HIDDEN_ATTR);
+      el.style.removeProperty('display');
+      el.style.removeProperty('visibility');
+    });
+    document.querySelectorAll('[' + TEXT_ATTR + ']').forEach(restoreText);
+  }
+
+  // ── Matching ──
+
+  // Scope a match to the part of the page the rule targets, so a word like
+  // "Reels" or "Shop" in a caption or username never triggers it.
+  function inContext(el, context) {
+    switch (context) {
+      case undefined:
+      case null:
+      case '':
+        return true;
+      case 'nav':
+        return !!el.closest('nav, [role="navigation"]');
+      case 'sidebar':
+        return !!el.closest('aside, [role="complementary"]');
+      case 'feed':
+      case 'post':
+        return !!el.closest('main, [role="main"]');
+      case 'article':
+        return !!el.closest('article');
+      case 'notArticle':
+        return !el.closest('article');
+      case 'notDirect':
+        return location.pathname.indexOf('/direct/') !== 0;
+      case 'direct':
+        return location.pathname.indexOf('/direct/') === 0;
+      default:
+        return true; // 'promo' and anything else: unscoped
     }
-    styleEl.textContent = cssText;
   }
 
-  // ── JS-based Filtering ──
-
-  function hideElement(el) {
-    if (el) el.style.setProperty('display', 'none', 'important');
+  function matchesText(text, rule) {
+    const m = rule.text;
+    if (m instanceof RegExp) return m.test(text);
+    const list = Array.isArray(m) ? m : [m];
+    // Nav labels are always exact ("Shop" must not match "Shopping").
+    const exact = rule.exact || rule.context === 'nav';
+    for (const s of list) {
+      if (exact ? text === s : text.indexOf(s) !== -1) return true;
+    }
+    return false;
   }
 
-  function getClosestArticle(el) {
-    return el.closest('article') || el.closest('div[role="presentation"]');
+  // Each rule acts on an element once, unless it is a repeat rule. Rules track
+  // this separately, so two filters can both act on the same element.
+  function firstTime(rule, el) {
+    if (rule.repeat) return true;
+    let set = seen.get(rule);
+    if (!set) {
+      set = new WeakSet();
+      seen.set(rule, set);
+    }
+    if (set.has(el)) return false;
+    set.add(el);
+    return true;
   }
 
-  function getNthParent(el, levels) {
+  // ── Structural helpers ──
+
+  function nthParent(el, levels) {
     let current = el;
-    for (let i = 0; i < levels && current; i++) {
-      current = current.parentElement;
-    }
+    for (let i = 0; i < levels && current; i++) current = current.parentElement;
     return current;
   }
 
-  function matchesText(nodeText, matcherText) {
-    if (matcherText instanceof RegExp) {
-      return matcherText.test(nodeText);
+  // Nearest ancestor that looks like a self-contained block.
+  function parentContainer(el) {
+    let node = el.parentElement;
+    for (let i = 0; i < 10 && node; i++) {
+      if (isPageRoot(node)) return null;
+      if (node.tagName === 'SECTION' || node.tagName === 'ASIDE' ||
+          node.getAttribute('role') === 'complementary' ||
+          (node.parentElement && node.parentElement.children.length > 1)) {
+        return node;
+      }
+      node = node.parentElement;
     }
-    return nodeText.includes(matcherText);
+    return null;
   }
 
-  function processTextMatcher(matcher, root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
-    let node;
-    while ((node = walker.nextNode())) {
-      const text = node.textContent.trim();
-      if (!text || !matchesText(text, matcher.text)) continue;
-
-      const el = node.parentElement;
-      if (!el || el.hasAttribute(PROCESSED_ATTR)) continue;
-      el.setAttribute(PROCESSED_ATTR, matcher.text.toString());
-
-      switch (matcher.action) {
-        case 'hideClosestArticle':
-          hideElement(getClosestArticle(el));
-          break;
-        case 'hideParent':
-          hideElement(getNthParent(el, matcher.levels || 1));
-          break;
-        case 'hideParentContainer':
-          // Go up until we find a meaningful container (has siblings or is a section)
-          let container = el.parentElement;
-          for (let i = 0; i < 10 && container; i++) {
-            if (container.tagName === 'SECTION' ||
-                container.tagName === 'ASIDE' ||
-                container.getAttribute('role') === 'complementary' ||
-                (container.parentElement && container.parentElement.children.length > 1)) {
-              hideElement(container);
-              break;
-            }
-            container = container.parentElement;
-          }
-          break;
-        case 'hide':
-          hideElement(el);
-          break;
-        case 'hideFromHereDown':
-          // Hide this element and all following siblings
-          let sibling = el.closest('div, section, article');
-          if (sibling) {
-            hideElement(sibling);
-            let next = sibling.nextElementSibling;
-            while (next) {
-              hideElement(next);
-              next = next.nextElementSibling;
-            }
-          }
-          break;
-      }
+  // The block around a "Suggested for you" heading: the first ancestor that
+  // holds several Follow buttons, never one that holds posts or a profile.
+  const FOLLOW_RE = /Follow(?!ing|ers?|ed)/g;
+  function suggestionBlock(el) {
+    let node = el.parentElement;
+    for (let i = 0; i < 12 && node; i++) {
+      if (isPageRoot(node) || node.querySelector('article, header, nav')) break;
+      const follows = (node.textContent.match(FOLLOW_RE) || []).length;
+      if (follows >= 2) return node;
+      node = node.parentElement;
     }
+    return parentContainer(el);
   }
 
-  function processSelectorRule(rule, root) {
-    const elements = root.querySelectorAll(rule.selector);
-    elements.forEach(el => {
-      if (el.hasAttribute(PROCESSED_ATTR)) return;
-      el.setAttribute(PROCESSED_ATTR, rule.selector);
-
-      switch (rule.action) {
-        case 'hide':
-          hideElement(el);
-          break;
-        case 'hideClosestArticle':
-          hideElement(getClosestArticle(el));
-          break;
-        case 'hideParent':
-          hideElement(getNthParent(el, rule.levels || 1));
-          break;
-        case 'hideIfUrlMatches':
-          if (window.location.pathname.startsWith(rule.urlPattern)) {
-            hideElement(el);
-          }
-          break;
-        case 'hideCountText':
-          // Replace count text with empty string but keep the link
-          const spans = el.querySelectorAll('span');
-          spans.forEach(span => {
-            if (/^[\d,.\s]+$/.test(span.textContent.trim())) {
-              span.style.setProperty('visibility', 'hidden', 'important');
-            }
-          });
-          // Also check the element itself
-          if (/^[\d,.\s]+$/.test(el.textContent.trim())) {
-            el.style.setProperty('visibility', 'hidden', 'important');
-          }
-          break;
-        case 'hideIfBadge':
-          // Hide small circular elements that look like notification badges
-          const style = window.getComputedStyle(el);
-          const width = parseInt(style.width);
-          if (width && width < 24) {
-            hideElement(el);
-          }
-          break;
-        case 'hideIfStoryViewer':
-          // Only hide if we're in a story viewer context
-          if (window.location.pathname.includes('/stories/')) {
-            hideElement(el);
-          }
-          break;
-      }
-    });
-  }
-
-  function runJSFilters(root) {
-    for (const filter of currentFilters) {
-      if (!currentEnabled[filter.id]) continue;
-      if (!filter.js) continue;
-
-      for (const matcher of (filter.js.textMatchers || [])) {
-        processTextMatcher(matcher, root);
-      }
-      for (const rule of (filter.js.selectors || [])) {
-        processSelectorRule(rule, root);
-      }
-    }
-  }
-
-  // ── MutationObserver ──
-
-  function startObserver() {
-    if (observer) observer.disconnect();
-
-    // Run immediately on current DOM
-    runJSFilters(document.body || document.documentElement);
-
-    // Watch for new content (Instagram is an SPA, content loads dynamically)
-    observer = new MutationObserver((mutations) => {
-      let shouldRun = false;
-      for (const mutation of mutations) {
-        if (mutation.addedNodes.length > 0) {
-          shouldRun = true;
-          break;
+  // The feed item that contains el: the ancestor whose siblings are posts.
+  function feedItem(el) {
+    let node = el;
+    for (let i = 0; i < 15 && node && node.parentElement; i++) {
+      const parent = node.parentElement;
+      for (const sibling of parent.children) {
+        if (sibling !== node && (sibling.tagName === 'ARTICLE' || sibling.querySelector('article'))) {
+          return node;
         }
       }
-      if (shouldRun) {
-        runJSFilters(document.body);
+      if (isPageRoot(parent)) return null;
+      node = parent;
+    }
+    return null;
+  }
+
+  // The horizontal row of Notes bubbles above the chat list. Never returns
+  // anything taller than a bubble row, so the inbox itself can't vanish.
+  function notesRow(el) {
+    let item = null;
+    let node = el.parentElement;
+    for (let i = 0; i < 10 && node && !isPageRoot(node); i++) {
+      if (node.querySelector('a[href^="/direct/t/"]')) break;
+      if (node.getBoundingClientRect().height > 220) break;
+      if (!item && node.querySelector('img')) item = node;
+      if (isHorizontalRow(node)) return node;
+      node = node.parentElement;
+    }
+    return item;
+  }
+
+  function isHorizontalRow(node) {
+    const kids = Array.prototype.filter.call(node.children, k => k.querySelector('img'));
+    if (kids.length < 2) return false;
+    const first = kids[0].getBoundingClientRect();
+    const second = kids[1].getBoundingClientRect();
+    if (second.left <= first.left) return false;
+    return kids.every(k => Math.abs(k.getBoundingClientRect().top - first.top) < 4);
+  }
+
+  function isReddish(color) {
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/.exec(color || '');
+    if (!m) return false;
+    const alpha = m[4] === undefined ? 1 : Number(m[4]);
+    return alpha > 0.5 && Number(m[1]) > 190 && Number(m[2]) < 110 && Number(m[3]) < 130;
+  }
+
+  // A badge is a small element with no icon inside that is either a bare
+  // number ("3", "9+") or an empty red dot.
+  function isBadge(el) {
+    if (el.querySelector('svg, img')) return false;
+    // Text checks first, so labels like "Messages" never force a layout.
+    const text = el.textContent.trim();
+    const numeric = /^\d+\+?$/.test(text);
+    if (text && !numeric) return false;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || rect.width > 32 || rect.height > 32) return false;
+    return numeric || isReddish(root.getComputedStyle(el).backgroundColor);
+  }
+
+  function hideBadgesNear(el) {
+    const host = el.closest('a, [role="link"], [role="button"]') || el.parentElement;
+    if (!host || isPageRoot(host)) return;
+    host.querySelectorAll('div, span').forEach(child => {
+      if (!child.hasAttribute(HIDDEN_ATTR) && isBadge(child)) hide(child);
+    });
+  }
+
+  const COUNT_RE = /^\d[\d,.\s]*[KMB]?$/i;
+  function hideCountText(el) {
+    el.querySelectorAll('span').forEach(span => {
+      if (COUNT_RE.test(span.textContent.trim())) hideKeepSpace(span);
+    });
+    if (COUNT_RE.test(el.textContent.trim())) hideKeepSpace(el);
+  }
+
+  // ── Actions ──
+
+  function applyAction(rule, el, textNode) {
+    switch (rule.action) {
+      case 'hide':
+        hide(el);
+        break;
+      case 'hideClosestArticle':
+        hide(el.closest('article'));
+        break;
+      case 'hideReel': {
+        const post = el.closest('article');
+        if (post) hide(post);
+        else if (el.closest('main, [role="main"]')) hide(el);
+        break;
+      }
+      case 'hideParent':
+        hide(nthParent(el, rule.levels || 1));
+        break;
+      case 'hideParentContainer':
+        hide(parentContainer(el));
+        break;
+      case 'hideSuggestionBlock':
+        hide(suggestionBlock(el));
+        break;
+      case 'hideNotesRow':
+        hide(notesRow(el));
+        break;
+      case 'hideCountText':
+        hideCountText(el);
+        break;
+      case 'hideBadgesNear':
+        hideBadgesNear(el);
+        break;
+      case 'replaceText':
+        replaceText(el, textNode, rule.replacement);
+        break;
+      case 'cutoffFeed':
+        // Hide this heading and every post after it, including posts that
+        // load later. Posts before it are left alone.
+        if (!el.closest('main, [role="main"]')) break;
+        hide(feedItem(el) || parentContainer(el));
+        cutoffs.push({ marker: el, filterId: rule.filterId });
+        break;
+    }
+  }
+
+  function runRule(rule, el, textNode) {
+    safe(() => applyAction(rule, el, textNode));
+  }
+
+  function applyCutoffs() {
+    cutoffs = cutoffs.filter(c => c.marker.isConnected && enabled[c.filterId]);
+    if (!cutoffs.length) return;
+    const posts = document.querySelectorAll('main article, [role="main"] article');
+    for (const cutoff of cutoffs) {
+      posts.forEach(post => {
+        // 4 = Node.DOCUMENT_POSITION_FOLLOWING
+        if (!post.hasAttribute(HIDDEN_ATTR) && (cutoff.marker.compareDocumentPosition(post) & 4)) {
+          hide(post);
+        }
+      });
+    }
+  }
+
+  // ── Filtering passes ──
+
+  // Calls fn for rootEl and its descendants that match. With checkAncestor,
+  // also for the nearest matching ancestor: a stories list that existed empty
+  // starts matching ':has(canvas)' only when its avatars arrive.
+  function eachMatch(rootEl, selector, fn, checkAncestor) {
+    let self;
+    let list;
+    let ancestor = null;
+    try {
+      self = rootEl.matches(selector);
+      list = rootEl.querySelectorAll(selector);
+      if (checkAncestor && rootEl.parentElement) ancestor = rootEl.parentElement.closest(selector);
+    } catch (e) {
+      // Unsupported selector (e.g. :has() on an old WebView): skip this rule only.
+      return;
+    }
+    if (self) fn(rootEl);
+    list.forEach(fn);
+    if (ancestor) fn(ancestor);
+  }
+
+  // One walk over the text nodes under rootEl, testing every enabled text rule.
+  function walkText(rootEl) {
+    let walker;
+    try {
+      walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+    } catch (e) {
+      return;
+    }
+    let node;
+    while ((node = walker.nextNode())) {
+      const raw = node.nodeValue;
+      if (!raw || raw.length > MAX_TEXT_LENGTH) continue;
+      const text = raw.trim();
+      if (!text) continue;
+      const el = node.parentElement;
+      if (!el) continue;
+      for (const rule of plan.textRules) {
+        if (!matchesText(text, rule)) continue;
+        if (!inContext(el, rule.context)) continue;
+        // Text replacements re-run when Instagram updates the number in place.
+        // The replacement never matches again, so this can't loop.
+        if (rule.action !== 'replaceText' && !firstTime(rule, el)) continue;
+        runRule(rule, el, node);
+      }
+    }
+  }
+
+  function processRoot(node) {
+    const rootEl = node && node.nodeType === 3 ? node.parentElement : node;
+    if (!rootEl || rootEl.nodeType !== 1 || !rootEl.isConnected) return;
+    if (rootEl.closest('[' + UI_ATTR + ']')) return;
+
+    // Apply CSS selectors with inline styles too. A page CSP can block the
+    // injected <style>, but it can't block inline styles set from script.
+    for (const item of plan.css) {
+      if (item.media && !mediaMatches(item.media)) continue;
+      eachMatch(rootEl, item.selector, hide, item.checkAncestor);
+    }
+    for (const rule of plan.selectorRules) {
+      eachMatch(rootEl, rule.selector, el => {
+        if (rule.context && !inContext(el, rule.context)) return;
+        if (firstTime(rule, el)) runRule(rule, el);
+      }, rule.checkAncestor);
+    }
+    // Badge hosts are rechecked whenever something inside them changes.
+    for (const rule of plan.repeatRules) {
+      eachMatch(rootEl, rule.selector, el => runRule(rule, el), true);
+    }
+    if (plan.textRules.length) walkText(rootEl);
+  }
+
+  function fullPass() {
+    if (!document.body) return;
+    processRoot(document.body);
+    applyCutoffs();
+  }
+
+  // Only the nodes added since the last frame are scanned, so the cost stays
+  // flat as the feed grows.
+  function flush() {
+    scheduled = false;
+    safe(() => {
+      if (fullPassPending) {
+        fullPassPending = false;
+        pending.clear();
+        fullPass();
+        return;
+      }
+      const roots = new Set();
+      pending.forEach(node => {
+        const el = node.nodeType === 3 ? node.parentElement : node;
+        if (!el || !el.isConnected) return;
+        if (node.nodeType === 3 && pending.has(el)) return;
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          if (pending.has(p)) return;
+        }
+        roots.add(el);
+      });
+      pending.clear();
+      roots.forEach(processRoot);
+      applyCutoffs();
+    });
+  }
+
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    const raf = root.requestAnimationFrame;
+    if (typeof raf === 'function' && document.visibilityState !== 'hidden') raf.call(root, flush);
+    else setTimeout(flush, 50);
+  }
+
+  function requestFullPass() {
+    fullPassPending = true;
+    schedule();
+  }
+
+  function onMutations(mutations) {
+    for (const m of mutations) {
+      if (m.type === 'childList') {
+        m.addedNodes.forEach(n => {
+          if (n.nodeType === 1 || n.nodeType === 3) pending.add(n);
+        });
+      } else if (m.type === 'characterData') {
+        pending.add(m.target);
+      }
+    }
+    if (pending.size) schedule();
+  }
+
+  function refresh() {
+    revealAll();
+    seen = new WeakMap();
+    cutoffs = [];
+    fullPass();
+    if (featureOn('stripTitleCount')) safe(stripTitle);
+  }
+
+  // Badges are rechecked when their content changes (see processRoot). This
+  // slow sweep catches a red dot that appears through a class change alone.
+  function sweepRepeatRules() {
+    safe(() => {
+      if (!document.body) return;
+      for (const rule of plan.repeatRules) {
+        eachMatch(document.body, rule.selector, el => runRule(rule, el));
       }
     });
+  }
 
-    observer.observe(document.body || document.documentElement, {
-      childList: true,
-      subtree: true,
-    });
+  function stripTitle() {
+    const title = document.title;
+    const clean = title.replace(/^\s*\(\d+\+?\)\s*/, '');
+    if (clean !== title) document.title = clean;
+  }
 
-    // Also re-run on URL changes (SPA navigation)
-    let lastUrl = location.href;
-    const urlObserver = new MutationObserver(() => {
-      if (location.href !== lastUrl) {
-        lastUrl = location.href;
-        // Re-run filters after URL change with slight delay for content to load
-        setTimeout(() => runJSFilters(document.body), 500);
+  // ── Media ──
+
+  function pauseAllMedia() {
+    safe(() => document.querySelectorAll('video, audio').forEach(m => safe(() => m.pause())));
+  }
+
+  function onPlay(e) {
+    const media = e.target;
+    if (!media || typeof media.pause !== 'function') return;
+    if (shieldOn || limitShown) {
+      media.pause();
+      return;
+    }
+    if (featureOn('pauseAutoplay') && !gestureAllowsPlay(media)) {
+      media.pause();
+    }
+  }
+
+  // A video may play right after a tap or key press, and only if the tap was
+  // inside the same post. Liking a post and scrolling on doesn't count.
+  function gestureAllowsPlay(media) {
+    if (Date.now() - lastGesture > GESTURE_WINDOW_MS) return false;
+    const target = lastGestureTarget;
+    if (!target || !target.isConnected) return true;
+    const scope = media.closest('article, [role="dialog"]');
+    return scope ? scope.contains(target) : true;
+  }
+
+  // ── Toast ──
+
+  function showToast(message) {
+    if (!message) return;
+    safe(() => {
+      if (!toastEl || !toastEl.isConnected) {
+        toastEl = makeEl('div', {
+          position: 'fixed',
+          left: '50%',
+          bottom: '88px',
+          transform: 'translateX(-50%)',
+          zIndex: '2147483647',
+          maxWidth: 'calc(100vw - 32px)',
+          padding: '10px 16px',
+          borderRadius: '999px',
+          background: 'rgba(38, 38, 38, 0.94)',
+          color: '#ffffff',
+          font: '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
+          pointerEvents: 'none',
+          transition: 'opacity 0.2s',
+          opacity: '0',
+          textAlign: 'center',
+        });
+        toastEl.setAttribute(UI_ATTR, 'toast');
+        toastEl.setAttribute('role', 'status');
+        document.documentElement.appendChild(toastEl);
       }
+      toastEl.textContent = message;
+      toastEl.style.opacity = '1';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        if (toastEl) toastEl.style.opacity = '0';
+      }, 2500);
     });
-    urlObserver.observe(document.querySelector('head > title') || document.head, {
-      childList: true,
-      subtree: true,
-      characterData: true,
+  }
+
+  function showPendingToast() {
+    const message = storageGet('sessionStorage', KEYS.toast);
+    if (!message) return;
+    storageRemove('sessionStorage', KEYS.toast);
+    showToast(message);
+  }
+
+  // ── URL guard ──
+
+  function findBlock(pathname) {
+    for (const entry of plan.blockRules) {
+      if (entry.rule.path.test(pathname)) return entry;
+    }
+    return null;
+  }
+
+  function blockedMessage(hit) {
+    return hit.filter.blockedMessage || hit.filter.label + ' is blocked';
+  }
+
+  function homeUrl() {
+    return featureOn('followingFeed') ? FOLLOWING_URL : '/';
+  }
+
+  function hasVariant(search) {
+    return /[?&]variant=/.test(search || '');
+  }
+
+  function isFollowingFeed() {
+    return location.pathname === '/' && /[?&]variant=following(&|$)/.test(location.search);
+  }
+
+  // While a blocked page is on screen, hide it and keep its media paused.
+  function setShield(on) {
+    if (on) {
+      pauseAllMedia();
+      if (!shieldOn && document.body) document.body.style.setProperty('visibility', 'hidden', 'important');
+      shieldOn = true;
+    } else if (shieldOn) {
+      shieldOn = false;
+      if (document.body) document.body.style.removeProperty('visibility');
+    }
+  }
+
+  function recordBounce() {
+    const now = Date.now();
+    const times = readJson('sessionStorage', KEYS.bounces, []).filter(t => now - t < 5000);
+    times.push(now);
+    storageSet('sessionStorage', KEYS.bounces, JSON.stringify(times));
+    return times.length;
+  }
+
+  function goTo(url, message) {
+    if (message) storageSet('sessionStorage', KEYS.toast, message);
+    location.replace(url);
+  }
+
+  function canGoBackInApp() {
+    // The Navigation API only lists same-origin entries, so canGoBack means
+    // going back stays on Instagram.
+    return !!safe(() => root.navigation && root.navigation.canGoBack === true);
+  }
+
+  function leaveBlockedPage(message) {
+    if (recordBounce() > 3 || !lastAllowedUrl) {
+      goTo(homeUrl(), message);
+      return;
+    }
+    if (canGoBackInApp()) {
+      const blockedHref = location.href;
+      showToast(message);
+      history.back();
+      setTimeout(() => {
+        if (location.href === blockedHref) goTo(homeUrl(), message);
+      }, 1500);
+      return;
+    }
+    goTo(lastAllowedUrl, message);
+  }
+
+  // Guards each automatic redirect against a reload loop, in case Instagram
+  // keeps undoing it (stripping ?variant=following, or sending the search
+  // page back to Explore). After a few redirects nobody asked for, that
+  // redirect stays off for the rest of the browsing session.
+  function redirectAllowed(name) {
+    if (!sessionPersists()) return false;
+    if (redirectOff(name)) return false;
+    const now = Date.now();
+    // A loop runs with nobody touching the page, so a recent tap or key press
+    // starts the count over.
+    const userDriven = lastGesture && now - lastGesture < 5000;
+    const times = userDriven ? [] :
+      readJson('sessionStorage', KEYS.redirectLog + name, []).filter(t => now - t < 30000);
+    if (times.length >= 3) {
+      storageSet('sessionStorage', KEYS.redirectOff + name, '1');
+      return false;
+    }
+    times.push(now);
+    storageSet('sessionStorage', KEYS.redirectLog + name, JSON.stringify(times));
+    return true;
+  }
+
+  function redirectOff(name) {
+    return !!storageGet('sessionStorage', KEYS.redirectOff + name);
+  }
+
+  // Returns true when it started navigating away from the current page.
+  function guardUrl() {
+    const hit = findBlock(location.pathname);
+    if (hit) {
+      setShield(true);
+      if (hit.rule.narrowRedirect && isNarrow() && redirectAllowed('search')) {
+        location.replace(hit.rule.narrowRedirect);
+      } else {
+        leaveBlockedPage(blockedMessage(hit));
+      }
+      return true;
+    }
+    setShield(false);
+    if (featureOn('followingFeed') && location.pathname === '/' &&
+        !hasVariant(location.search) && redirectAllowed('following')) {
+      location.replace(FOLLOWING_URL);
+      return true;
+    }
+    lastAllowedUrl = location.href;
+    return false;
+  }
+
+  function checkUrl() {
+    if (location.href === lastHref) return;
+    lastHref = location.href;
+    if (guardUrl()) return;
+    requestFullPass();
+    updateLimitOverlay();
+  }
+
+  // Blocked links are stopped before Instagram's router sees the click, so
+  // the page you are on stays put.
+  function onClick(e) {
+    lastGesture = Date.now();
+    lastGestureTarget = e.target;
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const target = e.target;
+    const link = target && target.closest ? target.closest('a[href]') : null;
+    if (!link) return;
+    const url = safe(() => new URL(link.getAttribute('href'), location.href));
+    if (!url || url.origin !== location.origin) return;
+
+    const hit = findBlock(url.pathname);
+    if (hit) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (hit.rule.narrowRedirect && isNarrow() && !redirectOff('search')) location.assign(hit.rule.narrowRedirect);
+      else showToast(blockedMessage(hit));
+      return;
+    }
+    // If Instagram stopped honouring the Following feed, Home works normally.
+    if (featureOn('followingFeed') && !redirectOff('following') &&
+        url.pathname === '/' && !hasVariant(url.search)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (isFollowingFeed()) root.scrollTo({ top: 0, behavior: 'smooth' });
+      else location.assign(FOLLOWING_URL);
+    }
+  }
+
+  function onKeydown() {
+    lastGesture = Date.now();
+    lastGestureTarget = null;
+  }
+
+  function onResize() {
+    if (!plan.hasMediaCss) return;
+    const narrow = isNarrow();
+    if (narrow === lastNarrow) return;
+    lastNarrow = narrow;
+    refresh();
+  }
+
+  // ── Daily time limit ──
+
+  function today() {
+    const d = new Date();
+    const pad = n => (n < 10 ? '0' : '') + n;
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function readUsage() {
+    const usage = readJson('localStorage', KEYS.usage, null);
+    if (!usage || usage.date !== today()) return { date: today(), seconds: 0, extraMinutes: 0 };
+    return usage;
+  }
+
+  function writeUsage(usage) {
+    storageSet('localStorage', KEYS.usage, JSON.stringify(usage));
+  }
+
+  function flushUsage() {
+    if (unsavedSeconds <= 0) return;
+    const usage = readUsage();
+    usage.seconds += unsavedSeconds;
+    unsavedSeconds = 0;
+    writeUsage(usage);
+  }
+
+  // Messages and account pages never count toward the limit.
+  function isLimitExempt() {
+    const path = location.pathname;
+    return path.indexOf('/direct/') === 0 || path.indexOf('/accounts/') === 0;
+  }
+
+  function limitSeconds(usage) {
+    return ((settings.dailyLimitMinutes || 30) + (usage.extraMinutes || 0)) * 60;
+  }
+
+  function trackUsage() {
+    const now = Date.now();
+    const elapsed = lastTickAt ? Math.min((now - lastTickAt) / 1000, 5) : 0;
+    lastTickAt = now;
+    if (!featureOn('dailyLimit')) {
+      unsavedSeconds = 0;
+      hideLimit();
+      return;
+    }
+    const visible = document.visibilityState !== 'hidden';
+    if (visible && !limitShown && !isLimitExempt()) unsavedSeconds += elapsed;
+    if (unsavedSeconds >= 5 || (!visible && unsavedSeconds > 0)) flushUsage();
+    updateLimitOverlay();
+  }
+
+  function updateLimitOverlay() {
+    if (!featureOn('dailyLimit') || isLimitExempt()) {
+      hideLimit();
+      return;
+    }
+    const usage = readUsage();
+    if (usage.seconds + unsavedSeconds >= limitSeconds(usage)) showLimit(usage);
+    else hideLimit();
+  }
+
+  function minutesText(seconds) {
+    const minutes = Math.max(1, Math.round(seconds / 60));
+    return minutes + (minutes === 1 ? ' minute' : ' minutes');
+  }
+
+  function makeButton(label, styles, onPress) {
+    const button = makeEl('button', Object.assign({
+      display: 'block',
+      width: '100%',
+      marginTop: '8px',
+      padding: '11px 16px',
+      border: '0',
+      borderRadius: '8px',
+      fontSize: '14px',
+      fontWeight: '600',
+      fontFamily: 'inherit',
+      cursor: 'pointer',
+    }, styles), label);
+    button.type = 'button';
+    button.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      onPress();
     });
+    return button;
+  }
+
+  function buildLimitOverlay() {
+    const dark = mediaMatches('(prefers-color-scheme: dark)');
+    const fg = dark ? '#f5f5f5' : '#262626';
+    const muted = dark ? '#a8a8a8' : '#737373';
+
+    const wrap = makeEl('div', {
+      position: 'fixed',
+      top: '0',
+      left: '0',
+      right: '0',
+      bottom: '0',
+      zIndex: '2147483647',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '16px',
+      boxSizing: 'border-box',
+      background: dark ? 'rgba(0, 0, 0, 0.88)' : 'rgba(250, 250, 250, 0.96)',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+    });
+    wrap.setAttribute(UI_ATTR, 'limit');
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.setAttribute('aria-label', 'Daily time limit reached');
+
+    const card = makeEl('div', {
+      width: '100%',
+      maxWidth: '360px',
+      boxSizing: 'border-box',
+      padding: '28px 24px 20px',
+      borderRadius: '16px',
+      background: dark ? '#262626' : '#ffffff',
+      color: fg,
+      textAlign: 'center',
+      boxShadow: '0 8px 32px rgba(0, 0, 0, 0.18)',
+    });
+    const title = makeEl('div', { fontSize: '20px', fontWeight: '700', marginBottom: '8px' }, "Time's up for today");
+    const body = makeEl('div', { fontSize: '14px', lineHeight: '1.45', color: muted, marginBottom: '16px' });
+    body.setAttribute('data-ind-role', 'body');
+
+    const openMessages = makeButton('Open messages', { background: '#0095f6', color: '#ffffff' }, () => {
+      location.assign('/direct/inbox/');
+    });
+    const moreTime = makeButton('5 more minutes', { background: 'transparent', color: fg }, () => {
+      const usage = readUsage();
+      usage.extraMinutes = (usage.extraMinutes || 0) + 5;
+      writeUsage(usage);
+      hideLimit();
+    });
+
+    card.appendChild(title);
+    card.appendChild(body);
+    card.appendChild(openMessages);
+    card.appendChild(moreTime);
+    wrap.appendChild(card);
+    document.documentElement.appendChild(wrap);
+    return wrap;
+  }
+
+  function showLimit(usage) {
+    if (!document.body) return;
+    if (!limitEl || !limitEl.isConnected) limitEl = buildLimitOverlay();
+    const body = limitEl.querySelector('[data-ind-role="body"]');
+    if (body) {
+      body.textContent = "You've spent " + minutesText(usage.seconds + unsavedSeconds) +
+        ' on Instagram today. Your messages are still open.';
+    }
+    if (!limitShown) {
+      limitShown = true;
+      document.documentElement.style.setProperty('overflow', 'hidden', 'important');
+      pauseAllMedia();
+    }
+  }
+
+  function hideLimit() {
+    if (limitEl) {
+      limitEl.remove();
+      limitEl = null;
+    }
+    if (limitShown) {
+      limitShown = false;
+      document.documentElement.style.removeProperty('overflow');
+    }
+  }
+
+  function onVisibility() {
+    if (document.visibilityState === 'hidden') flushUsage();
+    else lastTickAt = Date.now();
+  }
+
+  // ── Lifecycle ──
+
+  function listen() {
+    if (listening) return;
+    listening = true;
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKeydown, true);
+    document.addEventListener('play', onPlay, true);
+    document.addEventListener('visibilitychange', onVisibility);
+    root.addEventListener('popstate', checkUrl);
+    root.addEventListener('resize', onResize);
+    safe(() => root.navigation.addEventListener('currententrychange', checkUrl));
+  }
+
+  function unlisten() {
+    if (!listening) return;
+    listening = false;
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('keydown', onKeydown, true);
+    document.removeEventListener('play', onPlay, true);
+    document.removeEventListener('visibilitychange', onVisibility);
+    root.removeEventListener('popstate', checkUrl);
+    root.removeEventListener('resize', onResize);
+    safe(() => root.navigation.removeEventListener('currententrychange', checkUrl));
+  }
+
+  function tick() {
+    tickCount++;
+    if (featureOn('stripTitleCount')) safe(stripTitle);
+    if (tickCount % 5 === 0) sweepRepeatRules();
+    safe(trackUsage);
+  }
+
+  function start() {
+    if (started || !document.body) return;
+    started = true;
+    lastNarrow = isNarrow();
+    lastTickAt = Date.now();
+
+    observer = new MutationObserver(onMutations);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+
+    // The <title> changes on navigation and carries the unread count.
+    headObserver = new MutationObserver(() => {
+      if (featureOn('stripTitleCount')) safe(stripTitle);
+      checkUrl();
+    });
+    if (document.head) {
+      headObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
+    }
+
+    fullPass();
+    if (featureOn('stripTitleCount')) safe(stripTitle);
+    showPendingToast();
+    updateLimitOverlay();
+
+    // Instagram is a single-page app and the extension's isolated world can't
+    // hook history.pushState, so the URL is polled. It's a string compare.
+    urlTimer = setInterval(checkUrl, 250);
+    tickTimer = setInterval(tick, 1000);
   }
 
   // ── Public API ──
 
-  function initFilters(filters, enabledMap) {
-    currentFilters = filters;
-    currentEnabled = enabledMap || {};
-
-    // Set defaults for any filters not explicitly set
-    for (const filter of filters) {
-      if (currentEnabled[filter.id] === undefined) {
-        currentEnabled[filter.id] = filter.defaultEnabled;
-      }
+  function initFilters(filterDefs, enabledMap, settingsMap) {
+    if (filters.length) {
+      updateFilters(enabledMap, settingsMap);
+      return;
     }
-
-    injectCSS(buildCSS(currentFilters, currentEnabled));
-
-    if (document.body) {
-      startObserver();
-    } else {
-      document.addEventListener('DOMContentLoaded', () => startObserver());
+    if (!root.__INSTA_FILTER_STATE) {
+      console.warn('[Insta No Distraction] shared/filters.js must load before injector.js; skipping.');
+      return;
     }
+    filters = Array.isArray(filterDefs) ? filterDefs : [];
+    applyState(enabledMap, settingsMap);
+    listen();
+    injectCSS();
+    lastHref = location.href;
+    if (guardUrl()) return;
+    if (document.body) start();
+    else document.addEventListener('DOMContentLoaded', start, { once: true });
   }
 
-  function updateFilters(enabledMap) {
-    currentEnabled = enabledMap;
-    injectCSS(buildCSS(currentFilters, currentEnabled));
-
-    // Clear processed markers so filters re-run
-    document.querySelectorAll(`[${PROCESSED_ATTR}]`).forEach(el => {
-      el.removeAttribute(PROCESSED_ATTR);
-      el.style.removeProperty('display');
-      el.style.removeProperty('visibility');
-    });
-
-    runJSFilters(document.body);
+  function updateFilters(enabledMap, settingsMap) {
+    if (!filters.length) return;
+    const before = stateKey();
+    const autoplayWasBlocked = featureOn('pauseAutoplay');
+    applyState(enabledMap, settingsMap);
+    // The mobile app starts the engine twice per page load with the same
+    // settings. Nothing changed, so there is nothing to redo.
+    if (stateKey() === before) return;
+    injectCSS();
+    refresh();
+    if (featureOn('pauseAutoplay') && !autoplayWasBlocked) pauseAllMedia();
+    lastHref = location.href;
+    if (guardUrl()) return;
+    updateLimitOverlay();
   }
 
   function destroyFilters() {
     if (observer) observer.disconnect();
+    if (headObserver) headObserver.disconnect();
+    clearInterval(urlTimer);
+    clearInterval(tickTimer);
+    flushUsage();
+    unlisten();
     if (styleEl) styleEl.remove();
-    document.querySelectorAll(`[${PROCESSED_ATTR}]`).forEach(el => {
-      el.removeAttribute(PROCESSED_ATTR);
-      el.style.removeProperty('display');
-      el.style.removeProperty('visibility');
-    });
+    revealAll();
+    hideLimit();
+    setShield(false);
+    if (toastEl) toastEl.remove();
     observer = null;
+    headObserver = null;
     styleEl = null;
+    toastEl = null;
+    started = false;
+    filters = [];
+    plan = emptyPlan();
+    seen = new WeakMap();
+    cutoffs = [];
   }
 
-  // Export
+  const api = { initFilters, updateFilters, destroyFilters, notify: showToast };
+
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { initFilters, updateFilters, destroyFilters };
-  } else if (typeof window !== 'undefined') {
-    window.__INSTA_INJECTOR = { initFilters, updateFilters, destroyFilters };
+    module.exports = api;
   }
-})();
+  root.__INSTA_INJECTOR = api;
+})(typeof globalThis !== 'undefined' ? globalThis
+  : typeof self !== 'undefined' ? self
+  : typeof window !== 'undefined' ? window
+  : undefined);

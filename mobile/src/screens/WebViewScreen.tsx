@@ -1,41 +1,62 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   BackHandler,
-  Linking,
+  Platform,
   StyleSheet,
+  Text,
   TouchableOpacity,
   View,
-  Text,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import WebView, { WebViewNavigation } from 'react-native-webview';
-import { buildInjectScript } from '../utils/filterBridge';
-import { loadFilters } from '../utils/storage';
-import { EnabledMap, getDefaults } from '../utils/filters';
+import { buildInjectScript, buildToastScript } from '../utils/filterBridge';
+import { loadFilters, loadSettings } from '../utils/storage';
+import { EnabledMap, SettingsMap, blockedMessageFor, startUrl } from '../utils/filters';
 
-const INSTAGRAM_URL = 'https://www.instagram.com/';
+const USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+// Anything else (instagram://, intent://) would open the full Instagram app.
+const ALLOWED_SCHEMES = /^(https?|about|data|blob):/i;
 
 interface Props {
   onOpenSettings: () => void;
 }
 
+interface Config {
+  enabledMap: EnabledMap;
+  settings: SettingsMap;
+}
+
+interface LoadRequest {
+  url: string;
+  isTopFrame?: boolean;
+}
+
 export default function WebViewScreen({ onOpenSettings }: Props) {
   const webViewRef = useRef<WebView>(null);
-  const [enabledMap, setEnabledMap] = useState<EnabledMap>(getDefaults());
+  const [config, setConfig] = useState<Config | null>(null);
   const [canGoBack, setCanGoBack] = useState(false);
 
-  // Load filter settings on mount and whenever screen appears
+  // Settings load before the WebView mounts, so the first page already has
+  // the right filters and start URL. Coming back from Settings remounts this
+  // screen, which picks up any changes.
   useEffect(() => {
-    loadFilters().then(setEnabledMap);
+    let cancelled = false;
+    Promise.all([loadFilters(), loadSettings()]).then(([enabledMap, settings]) => {
+      if (!cancelled) setConfig({ enabledMap, settings });
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Re-inject filters when enabledMap changes
-  useEffect(() => {
-    if (webViewRef.current) {
-      webViewRef.current.injectJavaScript(buildInjectScript(enabledMap));
-    }
-  }, [enabledMap]);
+  const injectScript = useMemo(
+    () => (config ? buildInjectScript(config.enabledMap, config.settings) : ''),
+    [config],
+  );
+  const source = useMemo(() => (config ? { uri: startUrl(config.enabledMap) } : null), [config]);
 
   // Handle Android back button
   useEffect(() => {
@@ -55,41 +76,55 @@ export default function WebViewScreen({ onOpenSettings }: Props) {
     setCanGoBack(navState.canGoBack);
   };
 
-  const handleOpenSettings = () => {
-    // Refresh filters when returning from settings
-    onOpenSettings();
-    // After settings screen closes, reload will happen via useEffect
-    loadFilters().then(setEnabledMap);
-  };
+  // Full page loads are checked here. In-app navigation is caught by the
+  // injected engine, which the WebView can't see.
+  const onShouldStartLoad = useCallback(
+    (request: LoadRequest) => {
+      if (!ALLOWED_SCHEMES.test(request.url)) return false;
+      if (!config || request.isTopFrame === false) return true;
+      const message = blockedMessageFor(request.url, config.enabledMap);
+      if (message) {
+        webViewRef.current?.injectJavaScript(buildToastScript(message));
+        return false;
+      }
+      return true;
+    },
+    [config],
+  );
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>Instagram</Text>
-        <View style={styles.headerRight}>
-          <TouchableOpacity
-            style={styles.headerBtn}
-            onPress={() => Linking.openURL('instagram://library')}>
-            <Text style={styles.postIcon}>&#43;</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.headerBtn} onPress={handleOpenSettings}>
-            <Text style={styles.settingsIcon}>&#9881;</Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          style={styles.headerBtn}
+          onPress={onOpenSettings}
+          accessibilityRole="button"
+          accessibilityLabel="Filter settings">
+          <Text style={styles.settingsIcon}>&#9881;</Text>
+        </TouchableOpacity>
       </View>
-      <WebView
-        ref={webViewRef}
-        source={{ uri: INSTAGRAM_URL }}
-        style={styles.webview}
-        onNavigationStateChange={onNavigationStateChange}
-        injectedJavaScript={buildInjectScript(enabledMap)}
-        javaScriptEnabled={true}
-        domStorageEnabled={true}
-        startInLoadingState={true}
-        sharedCookiesEnabled={true}
-        thirdPartyCookiesEnabled={true}
-        userAgent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-      />
+      {config && source ? (
+        <WebView
+          ref={webViewRef}
+          source={source}
+          style={styles.webview}
+          onNavigationStateChange={onNavigationStateChange}
+          onShouldStartLoadWithRequest={onShouldStartLoad}
+          injectedJavaScriptBeforeContentLoaded={injectScript}
+          injectedJavaScript={injectScript}
+          javaScriptEnabled={true}
+          domStorageEnabled={true}
+          startInLoadingState={true}
+          sharedCookiesEnabled={true}
+          thirdPartyCookiesEnabled={true}
+          userAgent={USER_AGENT}
+        />
+      ) : (
+        <View style={styles.loading}>
+          <ActivityIndicator color="#8e8e8e" />
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -114,19 +149,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#262626',
   },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
   headerBtn: {
     padding: 4,
-  },
-  postIcon: {
-    fontSize: 28,
-    fontWeight: '300',
-    color: '#262626',
-    lineHeight: 28,
   },
   settingsIcon: {
     fontSize: 22,
@@ -134,5 +158,10 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
+  },
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
