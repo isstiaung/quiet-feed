@@ -1,5 +1,5 @@
 /**
- * Instagram distraction filter engine.
+ * Quiet Feed filter engine. Runs on every site listed in SITES (filters.js).
  *
  * SOURCE OF TRUTH. After editing, run `node scripts/sync-shared.js`. It copies
  * this file into the Chrome extension and bundles it into the mobile app, so
@@ -34,6 +34,7 @@
     toast: 'ind-toast',
   };
 
+  let site = null;
   let filters = [];
   let enabled = {};
   let settings = {};
@@ -422,6 +423,30 @@
     if (COUNT_RE.test(el.textContent.trim())) hideKeepSpace(el);
   }
 
+  function onPath(rule) {
+    return !rule.path || rule.path.test(location.pathname);
+  }
+
+  // In a tab bar, hide one tab and make sure another is selected. X uses
+  // this to keep the home timeline on Following instead of For you. Each tab
+  // element is clicked at most once, and at most three times per page visit,
+  // so a site that redraws its tabs after the click can't cause a loop.
+  const tabsClicked = new WeakSet();
+  let tabClicksThisPage = 0;
+  function preferTab(tablist, rule) {
+    const tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+    const label = tab => tab.textContent.trim();
+    const wanted = tabs.find(tab => label(tab) === rule.selectText);
+    const unwanted = tabs.find(tab => label(tab) === rule.hideText);
+    if (!wanted || !unwanted) return;
+    hide(unwanted.closest('[role="presentation"]') || unwanted);
+    if (wanted.getAttribute('aria-selected') !== 'true' && !tabsClicked.has(wanted) && tabClicksThisPage < 3) {
+      tabsClicked.add(wanted);
+      tabClicksThisPage++;
+      wanted.click();
+    }
+  }
+
   // ── Actions ──
 
   function applyAction(rule, el, textNode) {
@@ -431,6 +456,13 @@
         break;
       case 'hideClosestArticle':
         hide(el.closest('article'));
+        break;
+      case 'hideCell':
+        // An X timeline item, or the post itself outside a timeline.
+        hide(el.closest('[data-testid="cellInnerDiv"]') || el.closest('article'));
+        break;
+      case 'preferTab':
+        preferTab(el, rule);
         break;
       case 'hideReel': {
         const post = el.closest('article');
@@ -527,7 +559,7 @@
       if (!el) continue;
       for (const rule of plan.textRules) {
         if (!matchesText(text, rule)) continue;
-        if (!inContext(el, rule.context)) continue;
+        if (!inContext(el, rule.context) || !onPath(rule)) continue;
         // Text replacements re-run when Instagram updates the number in place.
         // The replacement never matches again, so this can't loop.
         if (rule.action !== 'replaceText' && !firstTime(rule, el)) continue;
@@ -548,13 +580,16 @@
       eachMatch(rootEl, item.selector, hide, item.checkAncestor);
     }
     for (const rule of plan.selectorRules) {
+      if (!onPath(rule)) continue;
       eachMatch(rootEl, rule.selector, el => {
         if (rule.context && !inContext(el, rule.context)) return;
         if (firstTime(rule, el)) runRule(rule, el);
       }, rule.checkAncestor);
     }
-    // Badge hosts are rechecked whenever something inside them changes.
+    // Badge hosts and tab bars are rechecked whenever something inside them
+    // changes.
     for (const rule of plan.repeatRules) {
+      if (!onPath(rule)) continue;
       eachMatch(rootEl, rule.selector, el => runRule(rule, el), true);
     }
     if (plan.textRules.length) walkText(rootEl);
@@ -735,7 +770,8 @@
   }
 
   function homeUrl() {
-    return featureOn('followingFeed') ? FOLLOWING_URL : '/';
+    if (featureOn('followingFeed')) return FOLLOWING_URL;
+    return site ? site.homePath : '/';
   }
 
   function hasVariant(search) {
@@ -845,6 +881,7 @@
   function checkUrl() {
     if (location.href === lastHref) return;
     lastHref = location.href;
+    tabClicksThisPage = 0;
     if (guardUrl()) return;
     requestFullPass();
     updateLimitOverlay();
@@ -853,8 +890,12 @@
   // Blocked links are stopped before Instagram's router sees the click, so
   // the page you are on stays put.
   function onClick(e) {
-    lastGesture = Date.now();
-    lastGestureTarget = e.target;
+    // Only real taps count as gestures. The engine's own clicks (preferTab)
+    // must not unlock autoplay or reset the redirect loop guard.
+    if (e.isTrusted) {
+      lastGesture = Date.now();
+      lastGestureTarget = e.target;
+    }
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const target = e.target;
     const link = target && target.closest ? target.closest('a[href]') : null;
@@ -921,12 +962,21 @@
 
   // Messages and account pages never count toward the limit.
   function isLimitExempt() {
-    const path = location.pathname;
-    return path.indexOf('/direct/') === 0 || path.indexOf('/accounts/') === 0;
+    return !!(site && site.limitExempt && site.limitExempt.test(location.pathname));
+  }
+
+  // Minutes come from the setting on this site's time-limit filter.
+  function limitMinutes() {
+    for (const filter of filters) {
+      if (filter.setting && (filter.features || []).indexOf('dailyLimit') !== -1) {
+        return settings[filter.setting.key] || filter.setting.default;
+      }
+    }
+    return 30;
   }
 
   function limitSeconds(usage) {
-    return ((settings.dailyLimitMinutes || 30) + (usage.extraMinutes || 0)) * 60;
+    return (limitMinutes() + (usage.extraMinutes || 0)) * 60;
   }
 
   function trackUsage() {
@@ -1022,7 +1072,7 @@
     body.setAttribute('data-ind-role', 'body');
 
     const openMessages = makeButton('Open messages', { background: '#0F766E', color: '#ffffff' }, () => {
-      location.assign('/direct/inbox/');
+      location.assign(site ? site.messagesPath : '/');
     });
     const moreTime = makeButton('5 more minutes', { background: 'transparent', color: fg }, () => {
       const usage = readUsage();
@@ -1046,7 +1096,7 @@
     const body = limitEl.querySelector('[data-ind-role="body"]');
     if (body) {
       body.textContent = "You've spent " + minutesText(usage.seconds + unsavedSeconds) +
-        ' on Instagram today. Your messages are still open.';
+        ' on ' + (site ? site.label : 'this site') + ' today. Your messages are still open.';
     }
     if (!limitShown) {
       limitShown = true;
@@ -1144,7 +1194,11 @@
       console.warn('[Quiet Feed] shared/filters.js must load before injector.js; skipping.');
       return;
     }
-    filters = Array.isArray(filterDefs) ? filterDefs : [];
+    // Run only the filters for the site this page belongs to.
+    site = root.__INSTA_FILTER_STATE.siteForHost(location.hostname);
+    if (!site) return;
+    filters = (Array.isArray(filterDefs) ? filterDefs : []).filter(f => (f.site || 'instagram') === site.id);
+    if (!filters.length) return;
     applyState(enabledMap, settingsMap);
     listen();
     injectCSS();

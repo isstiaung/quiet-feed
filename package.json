@@ -1,20 +1,21 @@
 {
-  "name": "insta-no-distraction",
+  "name": "quiet-feed",
   "version": "1.1.0",
   "private": true,
   "description": "A Chrome extension and Android/iOS app that strip reels, ads, suggestions and other distractions from Instagram.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/isstiaung/insta-no-distraction.git"
+    "url": "git+https://github.com/isstiaung/quiet-feed.git"
   },
   "scripts": {
     "sync": "node scripts/sync-shared.js",
     "check": "node scripts/sync-shared.js --check",
     "pretest": "node scripts/sync-shared.js --check && node tests/compile-mobile.js",
-    "test": "node tests/engine.test.js && node tests/extension.test.js",
+    "test": "node tests/engine.test.js && node tests/x.test.js && node tests/extension.test.js",
     "test:engine": "node tests/compile-mobile.js && node tests/engine.test.js",
-    "test:extension": "node tests/extension.test.js"
+    "test:extension": "node tests/extension.test.js",
+    "test:x": "node tests/x.test.js"
   },
   "devDependencies": {
     "playwright": "1.62.1"

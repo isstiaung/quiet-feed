@@ -7,6 +7,10 @@ labels: broken-filter
 **What is showing that shouldn't be?**
 <!-- e.g. "Suggested posts appear between friends' posts" -->
 
+**Which site?**
+- [ ] Instagram
+- [ ] X
+
 **Where?**
 - [ ] Chrome extension (browser and version: )
 - [ ] Android app

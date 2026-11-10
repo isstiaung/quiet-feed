@@ -9,6 +9,9 @@ const REPO = path.resolve(__dirname, '..');
 const IG = 'https://www.instagram.com';
 const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixture.html'), 'utf8');
 const IG_URL = /^https:\/\/www\.instagram\.com\//;
+const X = 'https://x.com';
+const X_URL = /^https:\/\/x\.com\//;
+const X_FIXTURE = fs.readFileSync(path.join(__dirname, 'fixture-x.html'), 'utf8');
 
 function engineSource() {
   return fs.readFileSync(path.join(REPO, 'shared/filters.js'), 'utf8') + '\n' +
@@ -17,6 +20,10 @@ function engineSource() {
 
 function serveFixture(route) {
   return route.fulfill({ status: 200, contentType: 'text/html', body: FIXTURE });
+}
+
+function serveXFixture(route) {
+  return route.fulfill({ status: 200, contentType: 'text/html', body: X_FIXTURE });
 }
 
 function createReporter() {
@@ -57,4 +64,4 @@ const toast = page => page.evaluate(() => {
   return el && el.style.opacity === '1' ? el.textContent : null;
 });
 
-module.exports = { REPO, IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast };
+module.exports = { REPO, IG, IG_URL, X, X_URL, FIXTURE, engineSource, serveFixture, serveXFixture, createReporter, gotoSafe, hidden, text, toast };

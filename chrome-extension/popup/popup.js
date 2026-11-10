@@ -14,7 +14,7 @@
   // its scroll position.
   const controls = {};
 
-  const { resolveEnabled, resolveSettings } = window.__INSTA_FILTER_STATE;
+  const { resolveEnabled, resolveSettings, SITES } = window.__INSTA_FILTER_STATE;
 
   chrome.storage.sync.get(['enabledFilters', 'filterSettings'], (result) => {
     enabledMap = resolveEnabled(result.enabledFilters);
@@ -24,57 +24,66 @@
 
   function render() {
     listEl.innerHTML = '';
-    for (const filter of FILTERS) {
-      controls[filter.id] = {};
-      const row = document.createElement('div');
-      row.className = 'filter-row';
-
-      const info = document.createElement('div');
-      info.className = 'filter-info';
-
-      const label = document.createElement('div');
-      label.className = 'filter-label';
-      label.textContent = filter.label;
-
-      const desc = document.createElement('div');
-      desc.className = 'filter-desc';
-      desc.textContent = filter.description;
-
-      info.appendChild(label);
-      info.appendChild(desc);
-
-      if (filter.setting) {
-        const setting = renderSetting(filter);
-        controls[filter.id].select = setting.querySelector('select');
-        info.appendChild(setting);
+    for (const site of SITES) {
+      const heading = document.createElement('h2');
+      heading.className = 'site-heading';
+      heading.textContent = site.label;
+      listEl.appendChild(heading);
+      for (const filter of FILTERS) {
+        if ((filter.site || 'instagram') === site.id) renderFilter(filter);
       }
+    }
+    updateToggleAllBtn();
+  }
 
-      const toggle = document.createElement('label');
-      toggle.className = 'toggle';
+  function renderFilter(filter) {
+    controls[filter.id] = {};
+    const row = document.createElement('div');
+    row.className = 'filter-row';
 
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.checked = !!enabledMap[filter.id];
-      input.setAttribute('aria-label', filter.label);
-      controls[filter.id].input = input;
-      input.addEventListener('change', () => {
-        enabledMap[filter.id] = input.checked;
-        save();
-        sync();
-      });
+    const info = document.createElement('div');
+    info.className = 'filter-info';
 
-      const slider = document.createElement('span');
-      slider.className = 'slider';
+    const label = document.createElement('div');
+    label.className = 'filter-label';
+    label.textContent = filter.label;
 
-      toggle.appendChild(input);
-      toggle.appendChild(slider);
+    const desc = document.createElement('div');
+    desc.className = 'filter-desc';
+    desc.textContent = filter.description;
 
-      row.appendChild(info);
-      row.appendChild(toggle);
-      listEl.appendChild(row);
+    info.appendChild(label);
+    info.appendChild(desc);
+
+    if (filter.setting) {
+      const setting = renderSetting(filter);
+      controls[filter.id].select = setting.querySelector('select');
+      info.appendChild(setting);
     }
 
-    updateToggleAllBtn();
+    const toggle = document.createElement('label');
+    toggle.className = 'toggle';
+
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !!enabledMap[filter.id];
+    input.setAttribute('aria-label', filter.label);
+    controls[filter.id].input = input;
+    input.addEventListener('change', () => {
+      enabledMap[filter.id] = input.checked;
+      save();
+      sync();
+    });
+
+    const slider = document.createElement('span');
+    slider.className = 'slider';
+
+    toggle.appendChild(input);
+    toggle.appendChild(slider);
+
+    row.appendChild(info);
+    row.appendChild(toggle);
+    listEl.appendChild(row);
   }
 
   function renderSetting(filter) {
