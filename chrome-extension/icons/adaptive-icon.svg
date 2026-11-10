@@ -1,37 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs>
-    <!-- Instagram-style gradient -->
-    <linearGradient id="ig" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#FFDC80"/>
-      <stop offset="15%" stop-color="#F77737"/>
-      <stop offset="35%" stop-color="#F56040"/>
-      <stop offset="55%" stop-color="#FD1D1D"/>
-      <stop offset="70%" stop-color="#E1306C"/>
-      <stop offset="85%" stop-color="#C13584"/>
-      <stop offset="100%" stop-color="#833AB4"/>
-    </linearGradient>
-    <radialGradient id="sheen" cx="30%" cy="30%" r="70%">
-      <stop offset="0%" stop-color="white" stop-opacity="0.15"/>
-      <stop offset="100%" stop-color="white" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-
-  <!-- White background (safe zone extends to edges) -->
-  <rect width="1024" height="1024" fill="white"/>
-
-  <!-- Rounded square background - centered with adaptive icon safe zone padding -->
-  <rect x="192" y="192" width="640" height="640" rx="140" ry="140" fill="url(#ig)"/>
-  <rect x="192" y="192" width="640" height="640" rx="140" ry="140" fill="url(#sheen)"/>
-
-  <!-- Shield icon centered -->
-  <g transform="translate(512, 528)">
-    <path d="M0,-130 C0,-130 100,-92 100,-92 C100,-92 100,25 100,25 C100,83 50,121 0,142 C-50,121 -100,83 -100,25 C-100,25 -100,-92 -100,-92 Z"
-          fill="white" fill-opacity="0.95"/>
-    <polyline points="-38,12 -10,42 42,-25"
-             fill="none"
-             stroke="url(#ig)"
-             stroke-width="23"
-             stroke-linecap="round"
-             stroke-linejoin="round"/>
-  </g>
+  <!-- Android adaptive icon foreground: transparent, inside the 66% safe zone.
+       The background colour is set in mobile/app.json. -->
+  <rect x="332" y="352" width="360" height="76" rx="38" fill="#FFFFFF"/>
+  <rect x="332" y="474" width="260" height="76" rx="38" fill="#FFFFFF" fill-opacity="0.78"/>
+  <rect x="332" y="596" width="160" height="76" rx="38" fill="#FFFFFF" fill-opacity="0.5"/>
 </svg>

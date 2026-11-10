@@ -17,7 +17,7 @@
 
   if (!root || root.__INSTA_INJECTOR) return;
 
-  const STYLE_ID = 'insta-no-distraction-styles';
+  const STYLE_ID = 'quiet-feed-styles';
   const HIDDEN_ATTR = 'data-ind-hidden';
   const TEXT_ATTR = 'data-ind-text';
   const UI_ATTR = 'data-ind-ui';
@@ -1016,7 +1016,7 @@
     const body = makeEl('div', { fontSize: '14px', lineHeight: '1.45', color: muted, marginBottom: '16px' });
     body.setAttribute('data-ind-role', 'body');
 
-    const openMessages = makeButton('Open messages', { background: '#0095f6', color: '#ffffff' }, () => {
+    const openMessages = makeButton('Open messages', { background: '#0F766E', color: '#ffffff' }, () => {
       location.assign('/direct/inbox/');
     });
     const moreTime = makeButton('5 more minutes', { background: 'transparent', color: fg }, () => {
@@ -1136,7 +1136,7 @@
       return;
     }
     if (!root.__INSTA_FILTER_STATE) {
-      console.warn('[Insta No Distraction] shared/filters.js must load before injector.js; skipping.');
+      console.warn('[Quiet Feed] shared/filters.js must load before injector.js; skipping.');
       return;
     }
     filters = Array.isArray(filterDefs) ? filterDefs : [];

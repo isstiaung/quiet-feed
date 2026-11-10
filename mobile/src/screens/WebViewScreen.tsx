@@ -95,7 +95,7 @@ export default function WebViewScreen({ onOpenSettings }: Props) {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.title}>Instagram</Text>
+        <Text style={styles.title}>Quiet Feed</Text>
         <TouchableOpacity
           style={styles.headerBtn}
           onPress={onOpenSettings}

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Insta No Distraction",
+  "name": "Quiet Feed",
   "version": "1.1.0",
-  "description": "Block reels, ads, explore, stories, suggested posts and other distractions on Instagram, with an optional daily time limit.",
+  "description": "Removes reels, ads, Explore, stories, suggested posts and other distractions from Instagram, with an optional daily time limit.",
   "permissions": [
     "storage"
   ],
