@@ -1,23 +1,29 @@
 import {
   FILTERS as SHARED_FILTERS,
   FilterDefinition,
+  SITES as SHARED_SITES,
+  SiteDefinition,
   resolveEnabled,
   resolveSettings,
+  siteForHost,
 } from '../generated/filters';
 
 /**
- * Filters and their default rules come from /shared/filters.js, copied here
- * by scripts/sync-shared.js. The app keeps no list or default logic of its own.
+ * Sites, filters and their default rules come from /shared/filters.js, copied
+ * here by scripts/sync-shared.js. The app keeps no list or default logic of
+ * its own.
  */
 export type FilterRule = FilterDefinition;
+export type Site = SiteDefinition;
 export type EnabledMap = Record<string, boolean>;
 export type SettingsMap = Record<string, number>;
 
 export const FILTERS: FilterRule[] = SHARED_FILTERS;
+export const SITES: Site[] = SHARED_SITES;
 
-const INSTAGRAM_ORIGIN = 'https://www.instagram.com';
-export const INSTAGRAM_HOME = `${INSTAGRAM_ORIGIN}/`;
-export const FOLLOWING_FEED_URL = `${INSTAGRAM_ORIGIN}/?variant=following`;
+export function filtersForSite(siteId: string): FilterRule[] {
+  return FILTERS.filter(f => f.site === siteId);
+}
 
 export function getDefaults(): EnabledMap {
   return resolveEnabled(null);
@@ -36,27 +42,31 @@ export function withSettingDefaults(stored?: Record<string, unknown> | null): Se
   return resolveSettings(stored);
 }
 
-function hasFeature(enabledMap: EnabledMap, feature: string): boolean {
-  return FILTERS.some(f => enabledMap[f.id] && f.features?.includes(feature));
+function siteById(siteId: string): Site {
+  const site = SITES.find(s => s.id === siteId);
+  if (!site) throw new Error(`Unknown site ${siteId}`);
+  return site;
 }
 
-/** Where the WebView starts: the Following feed when that filter is on. */
-export function startUrl(enabledMap: EnabledMap): string {
-  return hasFeature(enabledMap, 'followingFeed') ? FOLLOWING_FEED_URL : INSTAGRAM_HOME;
-}
-
-interface BlockRule {
-  filterId: string;
-  message: string;
-  pattern: RegExp;
+/**
+ * Where a site's WebView starts: Instagram's Following feed when that filter
+ * is on, otherwise the site's home page.
+ */
+export function startUrl(siteId: string, enabledMap: EnabledMap): string {
+  const site = siteById(siteId);
+  const following = filtersForSite(siteId).some(
+    f => enabledMap[f.id] && f.features?.includes('followingFeed'),
+  );
+  return site.origin + (following ? '/?variant=following' : site.homePath);
 }
 
 // Rules with a phone-layout redirect are left to the injected engine, which
-// sends /explore/ to the search page instead of refusing it.
-const BLOCK_RULES: BlockRule[] = FILTERS.flatMap(filter =>
+// sends Instagram's /explore/ to the search page instead of refusing it.
+const BLOCK_RULES = FILTERS.flatMap(filter =>
   (filter.block ?? [])
     .filter(rule => !rule.narrowRedirect)
     .map(rule => ({
+      siteId: filter.site,
       filterId: filter.id,
       message: filter.blockedMessage ?? `${filter.label} is blocked`,
       pattern: rule.path,
@@ -64,15 +74,20 @@ const BLOCK_RULES: BlockRule[] = FILTERS.flatMap(filter =>
 );
 
 /**
- * The toast message if this URL is an Instagram page an enabled filter
- * blocks, otherwise null.
+ * The toast message if this URL is a page an enabled filter blocks,
+ * otherwise null. React Native's URL class can't read hostnames, so the URL
+ * is split with a regular expression.
  */
 export function blockedMessageFor(url: string, enabledMap: EnabledMap): string | null {
-  const match = /^https?:\/\/(?:[a-z0-9-]+\.)*instagram\.com(\/[^?#]*)?/i.exec(url);
+  const match = /^https?:\/\/(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(\/[^?#]*)?/i.exec(url);
   if (!match) return null;
-  const pathname = match[1] || '/';
+  const site = siteForHost(match[1]);
+  if (!site) return null;
+  const pathname = match[2] || '/';
   for (const rule of BLOCK_RULES) {
-    if (enabledMap[rule.filterId] && rule.pattern.test(pathname)) return rule.message;
+    if (rule.siteId === site.id && enabledMap[rule.filterId] && rule.pattern.test(pathname)) {
+      return rule.message;
+    }
   }
   return null;
 }

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  FlatList,
+  SectionList,
   StyleSheet,
   Switch,
   Text,
@@ -12,10 +12,14 @@ import {
   FILTERS,
   EnabledMap,
   FilterRule,
+  SITES,
   SettingsMap,
+  filtersForSite,
   getDefaults,
   getSettingDefaults,
 } from '../utils/filters';
+
+const SECTIONS = SITES.map(site => ({ title: site.label, data: filtersForSite(site.id) }));
 import { loadFilters, loadSettings, saveFilters, saveSettings } from '../utils/storage';
 
 interface Props {
@@ -111,11 +115,15 @@ export default function SettingsScreen({ onBack }: Props) {
         <Text style={styles.headerTitle}>Filter Settings</Text>
         <View style={styles.backBtn} />
       </View>
-      <FlatList
-        data={FILTERS}
+      <SectionList
+        sections={SECTIONS}
         extraData={{ enabledMap, settings }}
         keyExtractor={item => item.id}
         renderItem={renderItem}
+        renderSectionHeader={({ section }) => (
+          <Text style={styles.sectionHeader}>{section.title}</Text>
+        )}
+        stickySectionHeadersEnabled={false}
         ListFooterComponent={
           <View>
             <TouchableOpacity style={styles.toggleAllBtn} onPress={toggleAll}>
@@ -158,6 +166,16 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '600',
     color: '#262626',
+  },
+  sectionHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 20,
+    paddingBottom: 6,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: '#0F766E',
   },
   row: {
     paddingHorizontal: 16,

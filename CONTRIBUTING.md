@@ -12,8 +12,8 @@ npx playwright install chromium webkit
 npm test
 ```
 
-`npm test` checks that generated files are current, runs the engine tests in
-Chromium and WebKit, then loads the real extension in Chromium.
+`npm test` checks that generated files are current, runs the Instagram and X
+tests in Chromium and WebKit, then loads the real extension in Chromium.
 
 ## The one rule: edit `shared/`, then sync
 
@@ -29,15 +29,15 @@ Never edit `chrome-extension/shared/` or `mobile/src/generated/` by hand.
 
 ## Fixing a broken filter
 
-1. On instagram.com, right-click the element that should be hidden and choose
+1. On the site, right-click the element that should be hidden and choose
    **Inspect**.
 2. Find a stable hook: an `href`, an `aria-label`, an exact short text, or a
    structural pattern. Instagram's class names are generated and change
    often, so never use them.
 3. Update the rule in `shared/filters.js`. The comment at the top of that file
    documents every field.
-4. Add the structure to `tests/fixture.html` and a check to
-   `tests/engine.test.js`, so the fix stays fixed.
+4. Add the structure to the site's mock page in `tests/` and a check to its
+   test file, so the fix stays fixed.
 5. Run `npm run sync` and `npm test`.
 
 If you can't fix it yourself, open a "Broken filter" issue with the HTML of
@@ -53,8 +53,21 @@ Add an entry to `FILTERS` in `shared/filters.js`. Prefer, in order:
 - `js.textMatchers` with `exact: true` and a `context`, so captions and
   usernames can't trigger them.
 
+Set `site` on the filter to the site it belongs to. Use `path` on a rule
+when it should only act on some pages, such as the home timeline.
+
 New behaviour that isn't hiding or blocking goes in `shared/injector.js` as a
 named feature.
+
+## Adding a site
+
+1. Add the site to `SITES` in `shared/filters.js`: its hostnames, origin,
+   home path, messages path and the paths the time limit ignores.
+2. Add its filters with `site` set to the new id.
+3. Add the hostnames to `content_scripts.matches` in
+   `chrome-extension/manifest.json`.
+4. Add a mock page to `tests/` and a test file like `tests/x.test.js`.
+5. The mobile app picks the site up automatically in its site switcher.
 
 ## Pull requests
 

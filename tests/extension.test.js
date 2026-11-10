@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { chromium } = require('playwright');
-const { REPO, IG, IG_URL, serveFixture, createReporter, hidden } = require('./helpers');
+const { REPO, IG, IG_URL, X, X_URL, serveFixture, serveXFixture, createReporter, hidden } = require('./helpers');
 
 const EXT = path.join(REPO, 'chrome-extension');
 const OUT = path.join(__dirname, '.output');
@@ -26,6 +26,7 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
   });
   try {
     await context.route(IG_URL, serveFixture);
+    await context.route(X_URL, serveXFixture);
     await context.route(/threads\.(com|net)/, r => r.abort());
 
     let [worker] = context.serviceWorkers();
@@ -66,6 +67,8 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     const rows = await popup.$$eval('.filter-row', els => els.length);
     check('popup lists every filter', rows === filterCount, `rows=${rows}`);
     check('popup has minutes picker', !!(await popup.$('.filter-setting select')), 'no select');
+    const headings = await popup.$$eval('.site-heading', els => els.map(e => e.textContent));
+    check('popup groups filters by site', headings.join(',') === 'Instagram,X', headings.join(','));
     await popup.screenshot({ path: path.join(OUT, 'popup.png'), fullPage: true });
 
     // Turning Ads off in the popup updates the open Instagram tab live
@@ -95,6 +98,15 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     await page.waitForTimeout(800);
     check('overlay uses popup minutes', !!(await page.$('[data-ind-ui="limit"]')), 'no overlay');
     await page.screenshot({ path: path.join(OUT, 'limit.png') });
+
+    // The same content script runs on X with X's filters
+    const xPage = await context.newPage();
+    xPage.on('pageerror', e => errors.push(e.message));
+    await xPage.goto(`${X}/home`);
+    await xPage.waitForTimeout(600);
+    check('X promoted post hidden', (await hidden(xPage, '#cell-ad-label')) === true, 'visible');
+    check('X friend post visible', (await hidden(xPage, '#cell-normal')) === false, 'hidden');
+    check('X stays on /home', xPage.url() === `${X}/home`, xPage.url());
 
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {

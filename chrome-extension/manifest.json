@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Quiet Feed",
   "version": "1.1.0",
-  "description": "Removes reels, ads, Explore, stories, suggested posts and other distractions from Instagram, with an optional daily time limit.",
+  "description": "Removes reels, ads, suggestions, trends and other distractions from Instagram and X, with an optional daily time limit.",
   "permissions": [
     "storage"
   ],
@@ -22,7 +22,9 @@
   "content_scripts": [
     {
       "matches": [
-        "*://*.instagram.com/*"
+        "*://*.instagram.com/*",
+        "*://*.x.com/*",
+        "*://*.twitter.com/*"
       ],
       "js": [
         "shared/filters.js",

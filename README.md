@@ -1,19 +1,21 @@
 # Quiet Feed
 
-Use Instagram for the people you follow and your messages, without the parts
-built to keep you scrolling. It comes as a Chrome extension and as an Android
-and iOS app that wraps Instagram's mobile website.
+Use Instagram and X for the people you follow and your messages, without the
+parts built to keep you scrolling. It comes as a Chrome extension and as an
+Android and iOS app that wraps both sites' mobile websites.
 
 This is a do-it-yourself project. There are no store listings: you load the
 extension yourself and build the app yourself.
 
-> Not affiliated with, endorsed by, or connected to Instagram or Meta.
-> Instagram is a trademark of Meta Platforms, Inc. Quiet Feed uses the name
-> only to say which site it works with.
+> Not affiliated with, endorsed by, or connected to Instagram, Meta, X or
+> X Corp. Instagram is a trademark of Meta Platforms, Inc. X is a trademark
+> of X Corp. Quiet Feed uses the names only to say which sites it works with.
 
 ## What it does
 
 Every filter can be switched on or off. All of them start on.
+
+### Instagram
 
 | Filter | Effect |
 |---|---|
@@ -32,9 +34,23 @@ Every filter can be switched on or off. All of them start on.
 | Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | Shows a stop screen after your chosen minutes per day. Messages stay open, and you can take 5 more minutes. |
 
-Blocked pages are stopped by URL, so they keep working when Instagram changes
-its page layout. Everything else hides page elements, which can break when
-Instagram ships new markup. See [Limitations](#limitations).
+### X
+
+| Filter | Effect |
+|---|---|
+| Following Feed | Opens the Following tab instead of For you, and hides For you. |
+| Ads | Hides promoted posts. |
+| Who to Follow | Hides follow suggestions in the home timeline and sidebar. |
+| Trends | Hides "What's happening" and the Explore feed, and blocks trending pages. Search still works. |
+| Grok & Premium | Hides Grok buttons and Premium upsells. |
+| Engagement Counts | Hides reply, repost, like, view and follower counts. |
+| Notification Badges | Hides unread counts and the count in the tab title. |
+| Autoplay | Keeps videos paused until you tap them. |
+| Daily Time Limit | A separate daily limit for X, with its own minutes. |
+
+Blocked pages are stopped by URL, so they keep working when a site changes
+its page layout. Everything else hides page elements, which can break when a
+site ships new markup. See [Limitations](#limitations).
 
 ## Install
 
@@ -45,7 +61,7 @@ There is no build step.
 1. Clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose the `chrome-extension` folder.
-4. Open instagram.com. Use the toolbar icon to change filters.
+4. Open instagram.com or x.com. Use the toolbar icon to change filters.
 
 It also works in other Chromium browsers such as Edge, Brave and Arc.
 
@@ -61,7 +77,11 @@ npm run android   # or: npm run ios
 ```
 
 That builds a development version, installs it on a connected phone or
-emulator, and serves its code from your computer.
+emulator, and serves its code from your computer. Switch between Instagram
+and X with the toggle at the top. Each site keeps its own login.
+
+Log in with a username and password inside the app. "Sign in with Google" and
+"Sign in with Apple" don't work inside an embedded web view.
 
 To build a standalone Android APK instead:
 
@@ -84,16 +104,17 @@ Nothing is collected or sent anywhere. The project has no servers, analytics
 or network requests of its own.
 
 - The extension asks only for the `storage` permission and runs only on
-  instagram.com. Your filter choices sync through your browser account.
+  instagram.com, x.com and twitter.com. Your filter choices sync through your
+  browser account.
 - The app stores your choices on the device.
-- Daily usage is kept in Instagram's own local storage on your device, so the
+- Daily usage is kept in each site's own local storage on your device, so the
   time limit works without any extra permissions.
 
 ## How it works
 
 ```
 shared/                 the filter engine; the only place to edit filters
-  filters.js            what to hide and block, plus default handling
+  filters.js            the sites, what to hide and block, and defaults
   injector.js           the engine that applies the filters to the page
 scripts/sync-shared.js  copies shared/ into both apps
 chrome-extension/       Manifest V3 extension (shared/ is a generated copy)
@@ -102,18 +123,19 @@ mobile/                 Expo app; a WebView with the engine injected
 tests/                  Playwright tests against a mock Instagram page
 ```
 
-The engine runs on Instagram's page. It hides elements by selector, by exact
-text inside the right part of the page, and by structure. It blocks pages by
-URL, both on full page loads and on Instagram's in-app navigation, and stops
-blocked links before Instagram's router sees the click. A mutation observer
-filters new content as it loads.
+The engine runs on the site's page and picks the filters for that site. It
+hides elements by selector, by exact text inside the right part of the page,
+and by structure. It blocks pages by URL, both on full page loads and on the
+site's in-app navigation, and stops blocked links before the site's router
+sees the click. A mutation observer filters new content as it loads.
 
 ## Limitations
 
-- Instagram's markup is not a stable API. Hiding rules can stop matching after
-  an Instagram update. URL blocking, the Following feed and the time limit
-  don't depend on markup.
-- Text rules are English, except the "Sponsored" label.
+- Neither site's markup is a stable API. Hiding rules can stop matching after
+  an update. URL blocking and the time limit don't depend on markup.
+  X's filters rely on its `data-testid` attributes, which change less often
+  than Instagram's markup.
+- Text rules are English, except Instagram's "Sponsored" label.
 - On phones, the search button leads to `/explore/search/`. If Instagram drops
   that page, Explore falls back to being blocked.
 - The time limit is a speed bump, not parental control. It can be switched off.

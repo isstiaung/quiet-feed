@@ -288,7 +288,7 @@ async function suiteMobileBridge(browser, tag) {
   const S = `${tag} mobile bridge`;
   const script = buildInjectScript(mobile.getDefaults(), mobile.getSettingDefaults());
   const { context, page, errors } = await newPage(browser, { width: 390, height: 844, initScripts: [script] });
-  await gotoSafe(page, mobile.startUrl(mobile.getDefaults()));
+  await gotoSafe(page, mobile.startUrl('instagram', mobile.getDefaults()));
 
   // The WebView injects again after load with the same settings: no work.
   const reveals = await page.evaluate(async code => {
@@ -332,14 +332,21 @@ function unitChecks() {
     [`${IG}/direct/inbox/`, all, null],
     ['https://instagram.com/reels/', all, 'Reels are blocked'],
     ['https://example.com/reels/', all, null],
+    ['https://x.com/explore/tabs/trending', all, 'Trends are blocked'],
+    ['https://twitter.com/i/trends', all, 'Trends are blocked'],
+    ['https://x.com/explore', all, null],
+    ['https://x.com/home', all, null],
+    ['https://x.com/reels/', all, null],
+    ['https://www.instagram.com/explore/tabs/trending', all, 'Explore is blocked'],
     [`${IG}/reels/`, { ...all, reels: false }, null],
   ];
   for (const [url, map, want] of cases) {
     const got = mobile.blockedMessageFor(url, map);
     check(S, `blockedMessageFor ${url}${map.reels === false ? ' (reels off)' : ''}`, got === want, `got ${got}`);
   }
-  check(S, 'startUrl following', mobile.startUrl(all) === `${IG}/?variant=following`, mobile.startUrl(all));
-  check(S, 'startUrl plain', mobile.startUrl({ ...all, followingFeed: false }) === `${IG}/`, '');
+  check(S, 'startUrl following', mobile.startUrl('instagram', all) === `${IG}/?variant=following`, mobile.startUrl('instagram', all));
+  check(S, 'startUrl plain', mobile.startUrl('instagram', { ...all, followingFeed: false }) === `${IG}/`, '');
+  check(S, 'startUrl X', mobile.startUrl('x', all) === 'https://x.com/home', mobile.startUrl('x', all));
 
   const OLD = ['reels', 'ads', 'explore', 'suggestedPosts', 'stories', 'shopping', 'likeCounts',
     'suggestedAccounts', 'threadsPromos', 'notificationBadges'];

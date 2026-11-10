@@ -13,8 +13,19 @@ export interface FilterBlockRule {
   narrowRedirect?: string;
 }
 
+export interface SiteDefinition {
+  id: string;
+  label: string;
+  origin: string;
+  hosts: RegExp;
+  homePath: string;
+  messagesPath: string;
+  limitExempt: RegExp;
+}
+
 export interface FilterDefinition {
   id: string;
+  site: string;
   label: string;
   description: string;
   defaultEnabled: boolean;
@@ -27,6 +38,11 @@ export interface FilterDefinition {
 }
 
 export const FILTERS: FilterDefinition[];
+
+export const SITES: SiteDefinition[];
+
+/** The site a hostname belongs to, or null if Quiet Feed doesn't run there. */
+export function siteForHost(hostname: string): SiteDefinition | null;
 
 /** Stored on/off choices with defaults filled in for anything missing. */
 export function resolveEnabled(

@@ -1,0 +1,124 @@
+<!doctype html>
+<!--
+  A small mock of X's web app, used by the tests. It imitates the data-testid
+  hooks and timeline cells the X filters look for. It is NOT X's real markup;
+  selectors still need checking on the live site.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>(5) Home / X</title>
+<style>
+  body { margin: 0; font-family: sans-serif; display: flex; }
+  nav { width: 180px; }
+  nav a { display: block; padding: 8px; position: relative; }
+  .badge { position: absolute; right: 4px; top: 4px; min-width: 16px; height: 16px; border-radius: 8px; background: rgb(29, 155, 240); color: #fff; font-size: 11px; text-align: center; }
+  main { flex: 1; }
+  [data-testid="cellInnerDiv"] { border-bottom: 1px solid #eee; padding: 8px; }
+  [role="tablist"] { display: flex; gap: 12px; }
+  #sidebar { width: 260px; }
+</style>
+</head>
+<body>
+<nav role="navigation">
+  <a href="/home" data-testid="AppTabBar_Home_Link">Home</a>
+  <a href="/explore" id="x-nav-explore">Explore</a>
+  <a href="/notifications" data-testid="AppTabBar_Notifications_Link" id="x-nav-notif"><svg width="10" height="10"></svg><span>Notifications</span><div class="badge" aria-label="3 unread items" id="x-notif-badge"><span>3</span></div></a>
+  <a href="/messages" data-testid="AppTabBar_DirectMessage_Link" id="x-nav-dm"><svg width="10" height="10"></svg><span>Messages</span></a>
+  <a href="/i/grok" id="x-grok">Grok</a>
+  <a href="/i/premium_sign_up" id="x-premium">Premium</a>
+</nav>
+<main role="main"><div data-testid="primaryColumn" id="primary"></div></main>
+<div data-testid="sidebarColumn" id="sidebar">
+  <section id="x-trends-section"><h2>What's happening</h2><div data-testid="trend">#SomeTopic</div></section>
+  <aside aria-label="Who to follow" id="x-wtf-aside"><div data-testid="UserCell">celebrity</div></aside>
+  <aside aria-label="Subscribe to Premium" id="x-premium-aside">Subscribe to unlock</aside>
+</div>
+<script>
+  const PAGES = {
+    home: `
+      <div role="tablist" id="x-tabs">
+        <div role="presentation" id="x-tab-foryou-wrap"><a role="tab" href="/home" aria-selected="true" id="x-tab-foryou"><span>For you</span></a></div>
+        <div role="presentation"><a role="tab" href="/home" aria-selected="false" id="x-tab-following"><span>Following</span></a></div>
+      </div>
+      <div aria-label="Timeline: Your Home Timeline">
+        <div data-testid="cellInnerDiv" id="cell-normal"><article data-testid="tweet">
+          <div data-testid="User-Name"><span>Friend</span></div>
+          <div data-testid="tweetText">hello</div>
+          <video id="x-video" muted playsinline></video>
+          <div role="group">
+            <div data-testid="reply"><span data-testid="app-text-transition-container" id="x-reply-count"><span>12</span></span></div>
+            <div data-testid="like"><span data-testid="app-text-transition-container" id="x-like-count"><span>340</span></span></div>
+            <a href="/friend/status/1/analytics" id="x-views">1.2K</a>
+          </div>
+        </article></div>
+        <div data-testid="cellInnerDiv" id="cell-ad-tracked"><div data-testid="placementTracking"><article data-testid="tweet"><span>Brand</span></article></div></div>
+        <div data-testid="cellInnerDiv" id="cell-ad-label"><article data-testid="tweet"><div><span>Brand Two</span><span>Ad</span></div></article></div>
+        <div data-testid="cellInnerDiv" id="cell-wtf-heading"><h2><span>Who to follow</span></h2></div>
+        <div data-testid="cellInnerDiv" id="cell-wtf-user"><div data-testid="UserCell"><span>stranger</span><button>Follow</button></div></div>
+        <div data-testid="cellInnerDiv" id="cell-wtf-more"><a href="/i/connect_people">Show more</a></div>
+        <div data-testid="cellInnerDiv" id="cell-normal-2"><article data-testid="tweet"><span>Another friend</span><div data-testid="tweetText">I saw an Ad today</div></article></div>
+      </div>`,
+    explore: `
+      <div id="x-search"><input placeholder="Search"></div>
+      <div aria-label="Timeline: Explore">
+        <div data-testid="cellInnerDiv" id="cell-explore-trend"><div data-testid="trend">#Trending</div></div>
+        <div data-testid="cellInnerDiv" id="cell-explore-post"><article data-testid="tweet">viral post</article></div>
+      </div>`,
+    profile: `
+      <div id="x-profile">
+        <a href="/friend/following"><span><span id="x-following-count">120</span></span> Following</a>
+        <a href="/friend/verified_followers"><span><span id="x-followers-count">4.5M</span></span> Followers</a>
+      </div>`,
+    followers: `
+      <div data-testid="cellInnerDiv" id="cell-follower"><div data-testid="UserCell"><span>a follower</span></div></div>`,
+    messages: `<div id="x-inbox">Messages</div>`,
+    blocked: `<p id="x-blocked">BLOCKED CONTENT</p>`,
+    other: `<p id="x-other">other</p>`,
+  };
+
+  function pageFor(path) {
+    if (path === '/home') return 'home';
+    if (path === '/explore') return 'explore';
+    if (path === '/messages') return 'messages';
+    if (path === '/friend') return 'profile';
+    if (path === '/friend/followers') return 'followers';
+    if (/^\/(explore\/tabs|i\/trends)/.test(path)) return 'blocked';
+    return 'other';
+  }
+
+  function render() {
+    document.getElementById('primary').innerHTML = PAGES[pageFor(location.pathname)];
+  }
+
+  function go(path) {
+    history.pushState({}, '', path);
+    render();
+  }
+
+  window.__app = { go, render };
+  window.__tabClicks = 0;
+  window.addEventListener('popstate', render);
+
+  document.addEventListener('click', (e) => {
+    const tab = e.target.closest && e.target.closest('[role="tab"]');
+    if (tab) {
+      e.preventDefault();
+      window.__tabClicks++;
+      // Optionally imitate a site that redraws its tabs back to "For you".
+      if (window.__resetTabsOnClick) { render(); return; }
+      document.querySelectorAll('[role="tab"]').forEach(t => t.setAttribute('aria-selected', String(t === tab)));
+      return;
+    }
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (a && a.getAttribute('href').startsWith('/')) {
+      e.preventDefault();
+      go(a.getAttribute('href'));
+    }
+  });
+
+  render();
+</script>
+</body>
+</html>

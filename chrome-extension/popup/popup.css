@@ -160,3 +160,17 @@ footer {
   max-height: 460px;
   overflow-y: auto;
 }
+
+/* Site group heading */
+.site-heading {
+  margin: 14px 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #0F766E;
+}
+
+.site-heading:first-child {
+  margin-top: 0;
+}
