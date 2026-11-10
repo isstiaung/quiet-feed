@@ -33,3 +33,7 @@ Thumbs.db
 *.aab
 *.ipa
 *.jks
+
+# Tests
+tests/.compiled/
+tests/.output/

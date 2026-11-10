@@ -1,0 +1,373 @@
+/**
+ * Filter engine tests in Chromium and WebKit against tests/fixture.html.
+ * Also covers the mobile injection script and URL helpers.
+ *
+ *   npm test            (from the repo root)
+ */
+const path = require('path');
+const { chromium, webkit } = require('playwright');
+const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast } = require('./helpers');
+
+const { buildInjectScript, buildToastScript } = require('./.compiled/utils/filterBridge.js');
+const mobile = require('./.compiled/utils/filters.js');
+
+const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
+const report = createReporter();
+const check = report.check;
+
+async function newPage(browser, opts = {}) {
+  const { width = 1280, height = 900, initScripts = [EXT_BOOT], handler } = opts;
+  const context = await browser.newContext({ viewport: { width, height } });
+  await context.route(IG_URL, handler || serveFixture);
+  await context.route(/threads\.(com|net)/, route => route.abort());
+  for (const s of initScripts) await context.addInitScript(s);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  return { context, page, errors };
+}
+
+async function expectHidden(suite, page, sel, want) {
+  const got = await hidden(page, sel);
+  check(suite, `${sel} ${want ? 'hidden' : 'visible'}`, got === want, `got ${got}`);
+}
+
+function todayKey() {
+  const d = new Date();
+  const pad = n => (n < 10 ? '0' : '') + n;
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+
+async function suiteDesktop(browser, tag) {
+  const S = `${tag} desktop`;
+  const { context, page, errors } = await newPage(browser);
+
+  await gotoSafe(page, `${IG}/`);
+  check(S, 'home redirects to Following feed', page.url() === `${IG}/?variant=following`, page.url());
+
+  for (const sel of ['#post-sponsored', '#post-spanish-ad', '#post-suggested', '#post-reel', '#carousel',
+    '#cutoff-heading', '#post-after-cutoff-1', '#post-after-cutoff-2', '#side-sugg', '#likes',
+    '#stories [role="list"]', '#ring', '#nav-reels', '#nav-explore', '#threads-link', '#dm-badge', '#notif-dot']) {
+    await expectHidden(S, page, sel, true);
+  }
+  for (const sel of ['#post-normal', '#post-caption-sponsored', '#post-after-suggested', '#post-before-cutoff',
+    '#hashtag', '#nav-dm', '#nav-home']) {
+    await expectHidden(S, page, sel, false);
+  }
+  check(S, 'comment count removed', (await text(page, '#comments')) === 'View all comments', await text(page, '#comments'));
+  check(S, 'hashtag text kept', (await text(page, '#hashtag')) === '#cats', await text(page, '#hashtag'));
+  check(S, 'tab title count stripped', (await page.title()) === 'Instagram', await page.title());
+
+  // New content arriving after load
+  await page.evaluate(() => {
+    const feed = document.getElementById('feed');
+    const add = (id, html) => {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = `<article id="${id}">${html}</article>`;
+      feed.appendChild(wrap);
+    };
+    add('late-ad', '<header><span>Sponsored</span></header>');
+    add('late-after-cutoff', '<p>more suggestions</p>');
+    document.querySelector('#comments').firstChild.nodeValue = 'View all 300 comments';
+  });
+  await page.waitForTimeout(300);
+  await expectHidden(S, page, '#late-ad', true);
+  await expectHidden(S, page, '#late-after-cutoff', true);
+  check(S, 'updated comment count removed again', (await text(page, '#comments')) === 'View all comments', await text(page, '#comments'));
+
+  // A stories list that exists empty and gets its avatars later
+  await page.evaluate(() => {
+    const tray = document.createElement('div');
+    tray.innerHTML = '<div role="list" id="late-list"></div>';
+    document.getElementById('feed').prepend(tray);
+  });
+  await page.waitForTimeout(150);
+  await expectHidden(S, page, '#late-list', false);
+  await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 66;
+    c.height = 66;
+    document.getElementById('late-list').appendChild(c);
+  });
+  await page.waitForTimeout(150);
+  await expectHidden(S, page, '#late-list', true);
+
+  // A new unread badge is hidden right away, not on the slow sweep
+  await page.evaluate(() => {
+    const b = document.createElement('div');
+    b.className = 'badge';
+    b.id = 'dm-badge-2';
+    b.textContent = '5';
+    document.getElementById('nav-dm').appendChild(b);
+  });
+  await page.waitForTimeout(250);
+  await expectHidden(S, page, '#dm-badge-2', true);
+
+  // Hashtag link is stopped before the router sees it
+  const rendersBefore = await page.evaluate(() => window.__renders);
+  await page.click('#hashtag');
+  await page.waitForTimeout(200);
+  check(S, 'hashtag click blocked', page.url() === `${IG}/?variant=following` &&
+    (await page.evaluate(() => window.__renders)) === rendersBefore, page.url());
+  check(S, 'hashtag toast', (await toast(page)) === 'Explore is blocked', await toast(page));
+
+  // Home on the Following feed scrolls instead of leaving it
+  await page.click('#nav-home');
+  await page.waitForTimeout(300);
+  check(S, 'home click stays on Following feed', page.url() === `${IG}/?variant=following`, page.url());
+
+  // Autoplay: blocked after a click elsewhere, allowed right after tapping the video
+  const autoPaused = await page.evaluate(async () => {
+    const v = document.getElementById('feed-video');
+    v.play().catch(() => {});
+    await new Promise(r => setTimeout(r, 150));
+    return v.paused;
+  });
+  check(S, 'autoplay paused without a tap on the post', autoPaused === true, `paused=${autoPaused}`);
+  await page.click('#feed-video');
+  const tapPaused = await page.evaluate(async () => {
+    const v = document.getElementById('feed-video');
+    v.play().catch(() => {});
+    await new Promise(r => setTimeout(r, 150));
+    return v.paused;
+  });
+  check(S, 'video plays after tap', tapPaused === false, `paused=${tapPaused}`);
+
+  // Toggling filters off reveals content, on hides it again
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ ads: false, suggestedPosts: false }, {}));
+  await expectHidden(S, page, '#post-sponsored', false);
+  await expectHidden(S, page, '#post-suggested', false);
+  await expectHidden(S, page, '#post-after-cutoff-1', false);
+  await expectHidden(S, page, '#post-reel', true);
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({}, {}));
+  await expectHidden(S, page, '#post-sponsored', true);
+  await expectHidden(S, page, '#post-after-cutoff-1', true);
+
+  // Profile page via in-app navigation
+  await page.click('a[href="/alice/"]');
+  await page.waitForTimeout(500);
+  check(S, 'profile reached', page.url() === `${IG}/alice/`, page.url());
+  for (const sel of ['#followers-count', '#following-count', '#profile-reels-tab', '#profile-ring', '#grid-reel']) {
+    await expectHidden(S, page, sel, true);
+  }
+  await expectHidden(S, page, '#profile-posts-tab', false);
+  await expectHidden(S, page, '#grid-post', false);
+
+  // Inbox: notes hidden, chats visible, shared reels blocked
+  await page.click('#nav-dm');
+  await page.waitForTimeout(500);
+  check(S, 'inbox reached', page.url() === `${IG}/direct/inbox/`, page.url());
+  await expectHidden(S, page, '#notes-row', true);
+  await expectHidden(S, page, '#threads', false);
+  await expectHidden(S, page, '#dm-reel-link', false);
+  await page.click('#dm-reel-link');
+  await page.waitForTimeout(200);
+  check(S, 'reel link in chat is blocked on click', page.url() === `${IG}/direct/inbox/`, page.url());
+  check(S, 'reel link toast', (await toast(page)) === 'Reels are blocked', await toast(page));
+  await page.click('#dm-reel-btn');
+  try { await page.waitForURL(`${IG}/direct/inbox/`, { timeout: 4000 }); } catch (e) {}
+  await page.waitForTimeout(700);
+  check(S, 'shared reel bounced back to inbox', page.url() === `${IG}/direct/inbox/`, page.url());
+  check(S, 'reel toast', (await toast(page)) === 'Reels are blocked', await toast(page));
+  check(S, 'page visible after bounce', await page.evaluate(() => getComputedStyle(document.body).visibility === 'visible'), 'body hidden');
+  await expectHidden(S, page, '#threads', false);
+
+  // Blocked pages loaded directly
+  await gotoSafe(page, `${IG}/reels/`);
+  check(S, '/reels/ goes home', page.url() === `${IG}/?variant=following`, page.url());
+  check(S, '/reels/ toast after reload', (await toast(page)) === 'Reels are blocked', await toast(page));
+  await gotoSafe(page, `${IG}/explore/`);
+  check(S, 'wide /explore/ goes home', page.url() === `${IG}/?variant=following`, page.url());
+  await gotoSafe(page, `${IG}/stories/alice/123/`);
+  check(S, '/stories/ goes home', page.url() === `${IG}/?variant=following`, page.url());
+  await gotoSafe(page, `${IG}/explore/search/`);
+  check(S, '/explore/search/ allowed', page.url() === `${IG}/explore/search/`, page.url());
+  await expectHidden(S, page, '#search-input', false);
+
+  // Daily limit
+  await page.evaluate(date => {
+    localStorage.setItem('ind-usage-v1', JSON.stringify({ date, seconds: 31 * 60, extraMinutes: 0 }));
+  }, todayKey());
+  await gotoSafe(page, `${IG}/?variant=following`);
+  const limitText = await text(page, '[data-ind-ui="limit"]');
+  check(S, 'limit overlay shown', limitText && limitText.includes("Time's up") && limitText.includes('31 minutes'), limitText);
+  await gotoSafe(page, `${IG}/direct/inbox/`);
+  check(S, 'no limit overlay in messages', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
+  await gotoSafe(page, `${IG}/?variant=following`);
+  await page.click('text=5 more minutes');
+  await page.waitForTimeout(200);
+  check(S, '5 more minutes hides overlay', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
+  const extra = await page.evaluate(() => JSON.parse(localStorage.getItem('ind-usage-v1')).extraMinutes);
+  check(S, '5 more minutes saved', extra === 5, `extra=${extra}`);
+  await page.evaluate(() => {
+    const u = JSON.parse(localStorage.getItem('ind-usage-v1'));
+    u.seconds = 999 * 60;
+    localStorage.setItem('ind-usage-v1', JSON.stringify(u));
+  });
+  await page.waitForTimeout(1300);
+  check(S, 'overlay returns when extra time is used', !!(await page.$('[data-ind-ui="limit"]')), 'no overlay');
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ dailyLimit: false }, {}));
+  check(S, 'overlay removed when limit is turned off', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
+
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+async function suitePhone(browser, tag) {
+  const S = `${tag} phone`;
+  const { context, page, errors } = await newPage(browser, { width: 390, height: 844 });
+  await gotoSafe(page, `${IG}/?variant=following`);
+  await expectHidden(S, page, '#nav-explore', false);
+  await page.click('#nav-explore');
+  try { await page.waitForURL(`${IG}/explore/search/`, { timeout: 4000 }); } catch (e) {}
+  check(S, 'search button opens search, not the grid', page.url() === `${IG}/explore/search/`, page.url());
+  await gotoSafe(page, `${IG}/explore/`);
+  check(S, '/explore/ redirects to search', page.url() === `${IG}/explore/search/`, page.url());
+  await gotoSafe(page, `${IG}/explore/tags/cats/`);
+  check(S, 'hashtag page blocked', page.url() === `${IG}/?variant=following`, page.url());
+  await gotoSafe(page, `${IG}/explore/search/keyword/?q=cats`);
+  check(S, 'keyword results blocked', page.url() === `${IG}/?variant=following`, page.url());
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+// Simulates Instagram undoing a redirect with a client-side redirect of its own.
+function bouncingHandler(fromUrl, toPath) {
+  return route => {
+    if (route.request().url() === fromUrl) {
+      return route.fulfill({ status: 200, contentType: 'text/html', body: `<script>location.replace('${toPath}')</script>` });
+    }
+    return serveFixture(route);
+  };
+}
+
+async function countNavigations(page) {
+  let navigations = 0;
+  page.on('framenavigated', f => { if (f === page.mainFrame()) navigations++; });
+  return () => navigations;
+}
+
+async function suiteFollowingLoop(browser, tag) {
+  const S = `${tag} following loop guard`;
+  const { context, page, errors } = await newPage(browser, { handler: bouncingHandler(`${IG}/?variant=following`, '/') });
+  const navigations = await countNavigations(page);
+  await gotoSafe(page, `${IG}/`);
+  await page.waitForTimeout(2500);
+  const before = navigations();
+  await page.waitForTimeout(1500);
+  check(S, 'reload loop stops', navigations() === before && before < 12, `navigations=${navigations()}`);
+  check(S, 'ends on a working feed', page.url() === `${IG}/` && !(await hidden(page, '#post-normal')), page.url());
+  await page.evaluate(() => { window.__sameDocument = true; });
+  await page.click('a[href="/alice/"]');
+  await page.waitForTimeout(300);
+  await page.click('#nav-home');
+  await page.waitForTimeout(800);
+  check(S, 'Home navigates in-app after giving up',
+    await page.evaluate(() => window.__sameDocument === true) && page.url() === `${IG}/`, page.url());
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+async function suiteSearchLoop(browser, tag) {
+  const S = `${tag} search loop guard`;
+  const { context, page, errors } = await newPage(browser, {
+    width: 390, height: 844, handler: bouncingHandler(`${IG}/explore/search/`, '/explore/'),
+  });
+  const navigations = await countNavigations(page);
+  await gotoSafe(page, `${IG}/explore/`);
+  await page.waitForTimeout(3000);
+  const before = navigations();
+  await page.waitForTimeout(1500);
+  check(S, 'reload loop stops', navigations() === before && before < 20, `navigations=${navigations()}`);
+  check(S, 'falls back to blocking Explore', page.url() === `${IG}/?variant=following`, page.url());
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+async function suiteMobileBridge(browser, tag) {
+  const S = `${tag} mobile bridge`;
+  const script = buildInjectScript(mobile.getDefaults(), mobile.getSettingDefaults());
+  const { context, page, errors } = await newPage(browser, { width: 390, height: 844, initScripts: [script] });
+  await gotoSafe(page, mobile.startUrl(mobile.getDefaults()));
+
+  // The WebView injects again after load with the same settings: no work.
+  const reveals = await page.evaluate(async code => {
+    let count = 0;
+    const mo = new MutationObserver(ms => ms.forEach(m => {
+      if (!m.target.hasAttribute('data-ind-hidden')) count++;
+    }));
+    mo.observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['data-ind-hidden'] });
+    (0, eval)(code);
+    await new Promise(r => setTimeout(r, 100));
+    mo.disconnect();
+    return count;
+  }, script);
+  check(S, 'second identical injection does no work', reveals === 0, `reveals=${reveals}`);
+  check(S, 'engine running', await page.evaluate(() => !!window.__INSTA_INJECTOR), 'no injector');
+  await expectHidden(S, page, '#post-sponsored', true);
+  await expectHidden(S, page, '#post-normal', false);
+
+  await page.evaluate(buildInjectScript({ ...mobile.getDefaults(), ads: false }, mobile.getSettingDefaults()));
+  await expectHidden(S, page, '#post-sponsored', false);
+
+  await page.evaluate(buildToastScript('Hello from the app'));
+  check(S, 'native toast shows', (await toast(page)) === 'Hello from the app', await toast(page));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+function unitChecks() {
+  const S = 'unit';
+  const all = mobile.getDefaults();
+  const cases = [
+    [`${IG}/reels/`, all, 'Reels are blocked'],
+    [`${IG}/reel/abc/?igsh=1`, all, 'Reels are blocked'],
+    [`${IG}/alice/reels/`, all, 'Reels are blocked'],
+    [`${IG}/explore/`, all, null],
+    [`${IG}/explore/search/`, all, null],
+    [`${IG}/explore/search/keyword/`, all, 'Explore is blocked'],
+    [`${IG}/explore/tags/cats/`, all, 'Explore is blocked'],
+    [`${IG}/stories/alice/1/`, all, 'Stories are blocked'],
+    [`${IG}/alice/`, all, null],
+    [`${IG}/direct/inbox/`, all, null],
+    ['https://instagram.com/reels/', all, 'Reels are blocked'],
+    ['https://example.com/reels/', all, null],
+    [`${IG}/reels/`, { ...all, reels: false }, null],
+  ];
+  for (const [url, map, want] of cases) {
+    const got = mobile.blockedMessageFor(url, map);
+    check(S, `blockedMessageFor ${url}${map.reels === false ? ' (reels off)' : ''}`, got === want, `got ${got}`);
+  }
+  check(S, 'startUrl following', mobile.startUrl(all) === `${IG}/?variant=following`, mobile.startUrl(all));
+  check(S, 'startUrl plain', mobile.startUrl({ ...all, followingFeed: false }) === `${IG}/`, '');
+
+  const OLD = ['reels', 'ads', 'explore', 'suggestedPosts', 'stories', 'shopping', 'likeCounts',
+    'suggestedAccounts', 'threadsPromos', 'notificationBadges'];
+  const v1User = Object.fromEntries(OLD.map(k => [k, k !== 'reels']));
+  const merged = mobile.withDefaults(v1User);
+  check(S, 'saved choices kept, new filters get defaults', merged.reels === false && merged.dailyLimit === true, JSON.stringify(merged));
+  const allOff = mobile.withDefaults(Object.fromEntries(OLD.map(k => [k, false])));
+  check(S, 'everything-off user keeps new filters off', !allOff.dailyLimit && !allOff.followingFeed && !allOff.autoplay, JSON.stringify(allOff));
+  const partial = mobile.withDefaults({ ads: false, suggestedPosts: false });
+  check(S, 'partial update keeps other defaults', partial.reels === true && partial.ads === false, JSON.stringify(partial));
+  const settings = mobile.withSettingDefaults({ dailyLimitMinutes: 'x' });
+  check(S, 'bad setting falls back to default', settings.dailyLimitMinutes === 30, JSON.stringify(settings));
+}
+
+(async () => {
+  unitChecks();
+  for (const [tag, type] of [['chromium', chromium], ['webkit', webkit]]) {
+    const browser = await type.launch();
+    try {
+      await suiteDesktop(browser, tag);
+      await suitePhone(browser, tag);
+      await suiteFollowingLoop(browser, tag);
+      await suiteSearchLoop(browser, tag);
+      await suiteMobileBridge(browser, tag);
+    } catch (e) {
+      check(tag, 'suite crashed', false, e.stack);
+    }
+    await browser.close();
+  }
+  report.finish('engine');
+})();
