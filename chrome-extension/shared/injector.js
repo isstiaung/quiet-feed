@@ -593,12 +593,17 @@
     });
   }
 
+  // Runs on the next frame, or after a short timer if frames are paused
+  // (covered windows, headless browsers), whichever comes first.
   function schedule() {
     if (scheduled) return;
     scheduled = true;
+    const runOnce = () => {
+      if (scheduled) flush();
+    };
     const raf = root.requestAnimationFrame;
-    if (typeof raf === 'function' && document.visibilityState !== 'hidden') raf.call(root, flush);
-    else setTimeout(flush, 50);
+    if (typeof raf === 'function' && document.visibilityState !== 'hidden') raf.call(root, runOnce);
+    setTimeout(runOnce, 100);
   }
 
   function requestFullPass() {
