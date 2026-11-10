@@ -37,5 +37,5 @@
   "background": {
     "service_worker": "background.js"
   },
-  "homepage_url": "https://github.com/isstiaung/insta-no-distraction"
+  "homepage_url": "https://github.com/isstiaung/quiet-feed"
 }
