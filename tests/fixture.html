@@ -1,0 +1,133 @@
+<!doctype html>
+<!--
+  A small mock of Instagram's web app, used by the tests. It imitates the
+  structures the filters look for (posts as <article>, nav links, a stories
+  list of <canvas> avatars, a router that handles clicks with pushState).
+  It is NOT Instagram's real markup; selectors still need checking on the
+  live site when Instagram changes.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>(3) Instagram</title>
+<style>
+  body { margin: 0; font-family: sans-serif; }
+  .layout { display: flex; }
+  nav { width: 200px; flex-shrink: 0; }
+  nav a, nav [role="button"] { display: block; position: relative; padding: 8px; }
+  .badge { position: absolute; right: 4px; top: 4px; width: 18px; height: 18px; border-radius: 50%; background: rgb(255, 48, 64); color: #fff; font-size: 11px; text-align: center; }
+  .dot { position: absolute; right: 4px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: rgb(255, 48, 64); }
+  main { flex: 1; }
+  .notes { display: flex; gap: 8px; }
+  .note { width: 80px; }
+  img { width: 40px; height: 40px; display: block; background: #ccc; }
+  article { border: 1px solid #ddd; margin: 8px; padding: 8px; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div class="layout">
+    <nav>
+      <a href="/" id="nav-home">Home</a>
+      <a href="/explore/" id="nav-explore"><svg aria-label="Explore" width="10" height="10"></svg><span>Explore</span></a>
+      <a href="/reels/" id="nav-reels"><span>Reels</span></a>
+      <a href="/direct/inbox/" id="nav-dm"><svg aria-label="Messenger" width="10" height="10"></svg><span>Messages</span><div class="badge" id="dm-badge">3</div></a>
+      <div role="button" id="nav-notif"><svg aria-label="Notifications" width="10" height="10"></svg><span>Notifications</span><div class="dot" id="notif-dot"></div></div>
+    </nav>
+    <main role="main" id="main"></main>
+  </div>
+</div>
+<script>
+  const PAGES = {
+    feed: `
+      <div id="stories"><div role="list"><canvas width="66" height="66"></canvas><canvas width="66" height="66"></canvas></div></div>
+      <div id="feed">
+        <div><article id="post-normal">
+          <header><canvas width="42" height="42" id="ring"></canvas><a href="/alice/">alice</a></header>
+          <p>Caption with <a href="/explore/tags/cats/" id="hashtag">#cats</a></p>
+          <video id="feed-video" muted playsinline></video>
+          <section><a href="/p/abc/liked_by/"><span id="likes">1,234 likes</span></a></section>
+          <div><a href="/p/abc/comments/"><span id="comments">View all 245 comments</span></a></div>
+        </article></div>
+        <div><article id="post-sponsored"><header><span>brand</span><span>Sponsored</span></header></article></div>
+        <div><article id="post-caption-sponsored"><p>This trip was not sponsored by anyone</p></article></div>
+        <div><article id="post-spanish-ad"><header><span>marca</span><span>Publicidad</span></header></article></div>
+        <div><article id="post-suggested"><header><span>stranger</span><span>Suggested for you</span></header></article></div>
+        <div><article id="post-after-suggested"><p>Friend post after a suggestion</p></article></div>
+        <div><article id="post-reel"><a href="/reel/xyz/">reel</a></article></div>
+        <div id="carousel"><span>Suggestions for you</span>
+          <div><span>bob</span><div role="button">Follow</div></div>
+          <div><span>carol</span><div role="button">Follow</div></div>
+        </div>
+        <div><article id="post-before-cutoff"><p>Older friend post</p></article></div>
+        <div id="cutoff-heading"><span>Suggested posts</span></div>
+        <div><article id="post-after-cutoff-1"><p>suggested 1</p></article></div>
+        <div><article id="post-after-cutoff-2"><p>suggested 2</p></article></div>
+      </div>
+      <div id="side-sugg">
+        <div><span>Suggested for you</span><a href="/explore/people/">See All</a></div>
+        <div><span>dave</span><div role="button">Follow</div></div>
+        <div><span>erin</span><div role="button">Follow</div></div>
+      </div>
+      <div id="threads-promo"><a href="https://www.threads.com/" id="threads-link">Threads</a></div>`,
+    profile: `
+      <header id="profile-header"><canvas width="150" height="150" id="profile-ring"></canvas>
+        <a href="/alice/followers/"><span title="12,500"><span id="followers-count">12.5K</span></span> followers</a>
+        <a href="/alice/following/"><span id="following-count">345</span> following</a>
+      </header>
+      <div id="profile-tabs"><a href="/alice/" id="profile-posts-tab">Posts</a><a href="/alice/reels/" id="profile-reels-tab">Reels</a></div>
+      <div id="grid"><a href="/alice/reel/r1/" id="grid-reel"><img alt=""></a><a href="/p/p1/" id="grid-post"><img alt=""></a></div>`,
+    inbox: `
+      <div id="notes-row" class="notes">
+        <div class="note"><img alt=""><span>Your note</span></div>
+        <div class="note"><img alt=""><span>friend</span><span>hello!</span></div>
+      </div>
+      <div id="threads">
+        <a href="/direct/t/1/"><img alt=""><span>alice</span></a>
+        <a href="/direct/t/2/"><img alt=""><span>bob</span></a>
+      </div>
+      <div role="button" id="dm-reel-btn">shared reel</div>
+      <a href="/reel/dm2/" id="dm-reel-link">reel link in chat</a>`,
+    search: `<input id="search-input" placeholder="Search">`,
+    blocked: `<video id="blocked-video"></video><p id="blocked-content">BLOCKED CONTENT</p>`,
+    other: `<p id="other-page">post page</p>`,
+  };
+
+  function pageFor(path) {
+    if (path === '/') return 'feed';
+    if (path === '/direct/inbox/') return 'inbox';
+    if (path === '/explore/search/') return 'search';
+    if (/^\/(reels?|stories|explore)\//.test(path) || /\/reels\/$/.test(path)) return 'blocked';
+    if (/^\/[^/]+\/$/.test(path)) return 'profile';
+    return 'other';
+  }
+
+  function render() {
+    document.getElementById('main').innerHTML = PAGES[pageFor(location.pathname)];
+    window.__renders = (window.__renders || 0) + 1;
+  }
+
+  function go(path) {
+    history.pushState({}, '', path);
+    render();
+  }
+
+  window.__app = { go, render };
+  window.addEventListener('popstate', render);
+
+  // Router-style link handling, like Instagram's React app.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (a && a.getAttribute('href').startsWith('/')) {
+      e.preventDefault();
+      go(a.getAttribute('href'));
+      return;
+    }
+    if (e.target.id === 'dm-reel-btn') go('/reel/dm1/');
+  });
+
+  render();
+</script>
+</body>
+</html>
