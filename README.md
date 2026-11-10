@@ -1,11 +1,15 @@
-# Insta No Distraction
+# Quiet Feed
 
 Use Instagram for the people you follow and your messages, without the parts
 built to keep you scrolling. It comes as a Chrome extension and as an Android
 and iOS app that wraps Instagram's mobile website.
 
+This is a do-it-yourself project. There are no store listings: you load the
+extension yourself and build the app yourself.
+
 > Not affiliated with, endorsed by, or connected to Instagram or Meta.
-> Instagram is a trademark of Meta Platforms, Inc.
+> Instagram is a trademark of Meta Platforms, Inc. Quiet Feed uses the name
+> only to say which site it works with.
 
 ## What it does
 

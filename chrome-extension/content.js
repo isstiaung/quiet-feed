@@ -12,7 +12,7 @@
   // If the shared scripts failed to load (load-order / CSP), bail loudly
   // instead of throwing an uncaught TypeError.
   if (!FILTERS || !injector) {
-    console.warn('[Insta No Distraction] filter engine not available; skipping.');
+    console.warn('[Quiet Feed] filter engine not available; skipping.');
     return;
   }
 

@@ -73,7 +73,7 @@ export default function SettingsScreen({ onBack }: Props) {
           <Switch
             value={on}
             onValueChange={() => toggleFilter(item.id)}
-            trackColor={{ false: '#dbdbdb', true: '#0095f6' }}
+            trackColor={{ false: '#dbdbdb', true: '#0F766E' }}
             thumbColor="#ffffff"
             accessibilityLabel={item.label}
           />
@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
   },
   backText: {
     fontSize: 16,
-    color: '#0095f6',
+    color: '#0F766E',
     fontWeight: '500',
   },
   headerTitle: {
@@ -209,8 +209,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chipActive: {
-    borderColor: '#0095f6',
-    backgroundColor: '#0095f6',
+    borderColor: '#0F766E',
+    backgroundColor: '#0F766E',
   },
   chipText: {
     fontSize: 13,

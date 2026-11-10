@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Insta No Distraction",
+    "name": "Quiet Feed",
     "slug": "insta-no-distraction",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -19,7 +19,7 @@
       "package": "com.instanodistraction",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
+        "backgroundColor": "#0F766E"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false

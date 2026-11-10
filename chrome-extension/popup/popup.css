@@ -102,7 +102,7 @@ h1 {
 }
 
 .toggle input:checked + .slider {
-  background-color: #0095f6;
+  background-color: #0F766E;
 }
 
 .toggle input:checked + .slider::before {
