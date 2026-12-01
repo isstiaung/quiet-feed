@@ -41,7 +41,35 @@ Never edit `chrome-extension/shared/` or `mobile/src/generated/` by hand.
 5. Run `npm run sync` and `npm test`.
 
 If you can't fix it yourself, open a "Broken filter" issue with the HTML of
-the element. That's usually enough for someone else to fix it.
+the element and the popup's diagnostics. That's usually enough for someone
+else to fix it.
+
+To find out why something is hidden that shouldn't be, inspect it: every
+element the engine hides carries `data-ind-hidden="<filter id>"`.
+
+## The engine's states
+
+The engine keeps a few small state machines. `inspect()` returns all of them
+as plain data. Run it in the page console of the mobile WebView, or in the
+extension's content-script console context:
+
+```js
+__INSTA_INJECTOR.inspect()
+```
+
+| Field | States | Changed by |
+|---|---|---|
+| `engine` | `idle`, `waiting` (no `<body>` yet), `running` | `initFilters`, `start`, `destroyFilters` |
+| `page` | `allowed`, `blocked` (hidden and leaving), `redirecting` | `guardUrl` only |
+| `limit.state` | `off`, `exempt`, `counting`, `paused`, `reached` | `trackUsage`, `showLimit`, `hideLimit` |
+| `redirects.following`, `redirects.search` | `on`, `tripped` (loop guard gave up for this tab), `unavailable` (no session storage) | `redirectAllowed` |
+| `layout` | `narrow`, `wide` | `onResize` |
+| `filters[id]` | `enabled`, and `hidden`, the number of things it hides right now | `updateFilters`, every pass |
+
+The popup's status line, its per-filter counts and its "Copy diagnostics"
+button all read this snapshot, and so do the tests. When you add behaviour
+with a new state, add it to `inspect()` and assert on it, instead of leaving
+it as a flag only the engine can see.
 
 ## Adding a filter
 

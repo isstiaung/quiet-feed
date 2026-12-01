@@ -48,6 +48,9 @@ Every filter can be switched on or off. All of them start on.
 | Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | A separate daily limit for X, with its own minutes. |
 
+The extension's popup shows what is happening on the open tab: how many
+things each filter is hiding, and how much of today's time is used.
+
 Blocked pages are stopped by URL, so they keep working when a site changes
 its page layout. Everything else hides page elements, which can break when a
 site ships new markup. See [Limitations](#limitations).
@@ -120,14 +123,16 @@ scripts/sync-shared.js  copies shared/ into both apps
 chrome-extension/       Manifest V3 extension (shared/ is a generated copy)
 mobile/                 Expo app; a WebView with the engine injected
   src/generated/        generated from shared/, do not edit
-tests/                  Playwright tests against a mock Instagram page
+tests/                  Playwright tests against mock Instagram and X pages
 ```
 
 The engine runs on the site's page and picks the filters for that site. It
 hides elements by selector, by exact text inside the right part of the page,
 and by structure. It blocks pages by URL, both on full page loads and on the
 site's in-app navigation, and stops blocked links before the site's router
-sees the click. A mutation observer filters new content as it loads.
+sees the click. A mutation observer filters new content as it loads. Each
+hidden element is tagged with the filter that hid it, and the engine can
+report its whole state on request, which is what the popup displays.
 
 ## Limitations
 

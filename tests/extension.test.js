@@ -83,6 +83,39 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     check('popup keeps the same toggle element', await adsToggle.evaluate(el => el.isConnected), 'list was rebuilt');
     check('popup toggle hides ads again', (await hidden(page, '#post-sponsored')) === true, 'visible');
 
+    // Popup shows what the engine is doing on a tab
+    check('popup shows no status off the sites', await popup.$eval('#status', el => el.hidden) &&
+      await popup.$eval('#copy-report', el => getComputedStyle(el).display === 'none'), 'status visible');
+    const tabId = await worker.evaluate(async () => {
+      for (const tab of await chrome.tabs.query({})) {
+        const reply = await chrome.tabs.sendMessage(tab.id, { type: 'quiet-feed:inspect' }).catch(() => null);
+        if (reply && reply.site === 'instagram') return tab.id;
+      }
+      return null;
+    });
+    check('content script answers inspect', typeof tabId === 'number', `tabId=${tabId}`);
+    const status = await context.newPage();
+    await status.setViewportSize({ width: 340, height: 640 });
+    await status.goto(`chrome-extension://${extId}/popup/popup.html?tab=${tabId}`);
+    await status.waitForTimeout(400);
+    const statusText = await status.$eval('#status', el => (el.hidden ? '' : el.textContent));
+    check('popup status names the site and counts', /^Instagram: \d+ things hidden on this page · \d+ of 30 min used today$/.test(statusText), statusText);
+    const adsCount = await status.$eval('input[aria-label="Ads"]', el => {
+      const pill = el.closest('.filter-row').querySelector('.filter-count');
+      return pill.hidden ? '' : pill.textContent;
+    });
+    check('popup shows a count beside Ads', adsCount === '2 hidden', adsCount);
+    const xCount = await status.$eval('input[aria-label="Trends"]', el => el.closest('.filter-row').querySelector('.filter-count').hidden);
+    check('popup shows no counts for the other site', xCount === true, 'count visible');
+    await (await status.$('input[aria-label="Ads"]')).evaluate(el => el.click());
+    await status.waitForTimeout(900);
+    check('popup count clears when the filter is turned off', await status.$eval('input[aria-label="Ads"]',
+      el => el.closest('.filter-row').querySelector('.filter-count').hidden), 'count still visible');
+    await (await status.$('input[aria-label="Ads"]')).evaluate(el => el.click());
+    await status.waitForTimeout(900);
+    await status.screenshot({ path: path.join(OUT, 'popup-status.png'), fullPage: true });
+    await status.close();
+
     // Minutes picker writes the setting, and the stop screen uses it
     await popup.selectOption('.filter-setting select', '15');
     await popup.waitForTimeout(300);
@@ -97,6 +130,12 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     await page.reload();
     await page.waitForTimeout(800);
     check('overlay uses popup minutes', !!(await page.$('[data-ind-ui="limit"]')), 'no overlay');
+    const limitPopup = await context.newPage();
+    await limitPopup.goto(`chrome-extension://${extId}/popup/popup.html?tab=${tabId}`);
+    await limitPopup.waitForTimeout(400);
+    const limitStatus = await limitPopup.$eval('#status', el => el.textContent);
+    check('popup says the limit is reached', limitStatus.includes("today's 15 minutes are used up"), limitStatus);
+    await limitPopup.close();
     await page.screenshot({ path: path.join(OUT, 'limit.png') });
 
     // The same content script runs on X with X's filters

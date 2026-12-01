@@ -174,3 +174,57 @@ footer {
 .site-heading:first-child {
   margin-top: 0;
 }
+
+[hidden] {
+  display: none !important;
+}
+
+/* What the engine is doing on the open tab */
+.status {
+  margin: -6px 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  color: #115e59;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.status.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.filter-count {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #115e59;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.filter-note {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #92400e;
+}
+
+.link-btn {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: #737373;
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  color: #262626;
+}

@@ -66,6 +66,12 @@ async function suiteX(browser, tag) {
   });
   check(S, 'autoplay paused', paused === true, `paused=${paused}`);
 
+  const snap = await page.evaluate(() => window.__INSTA_INJECTOR.inspect());
+  check(S, 'inspect reports X', snap.site === 'x' && snap.engine === 'running' && snap.filters.xAds.hidden >= 1 &&
+    !('following' in snap.redirects) && !('ads' in snap.filters), JSON.stringify(snap));
+  const adOwner = await page.evaluate(() => document.querySelector('#cell-ad-label').closest('[data-ind-hidden]').getAttribute('data-ind-hidden'));
+  check(S, 'hidden promoted post names its filter', adOwner === 'xAds', adOwner);
+
   // Toggle ads off and on
   await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xAds: false }, {}));
   await expectHidden(S, page, '#cell-ad-label', false);

@@ -8,6 +8,10 @@
   const FILTERS = window.__INSTA_FILTERS;
   const listEl = document.getElementById('filters-list');
   const toggleAllBtn = document.getElementById('toggle-all');
+  const statusEl = document.getElementById('status');
+  const copyBtn = document.getElementById('copy-report');
+  // The engine's last snapshot for the open tab, or null off Instagram and X.
+  let snapshot = null;
   let enabledMap = {};
   let settings = {};
   // Controls per filter id, so toggles update in place and the list keeps
@@ -20,6 +24,7 @@
     enabledMap = resolveEnabled(result.enabledFilters);
     settings = resolveSettings(result.filterSettings);
     render();
+    refreshStatus();
   });
 
   function render() {
@@ -48,12 +53,24 @@
     label.className = 'filter-label';
     label.textContent = filter.label;
 
+    const count = document.createElement('span');
+    count.className = 'filter-count';
+    count.hidden = true;
+    label.appendChild(count);
+    controls[filter.id].count = count;
+
     const desc = document.createElement('div');
     desc.className = 'filter-desc';
     desc.textContent = filter.description;
 
+    const note = document.createElement('div');
+    note.className = 'filter-note';
+    note.hidden = true;
+    controls[filter.id].note = note;
+
     info.appendChild(label);
     info.appendChild(desc);
+    info.appendChild(note);
 
     if (filter.setting) {
       const setting = renderSetting(filter);
@@ -141,6 +158,93 @@
   });
 
   function save() {
-    chrome.storage.sync.set({ enabledFilters: enabledMap, filterSettings: settings });
+    chrome.storage.sync.set({ enabledFilters: enabledMap, filterSettings: settings }, () => {
+      // Give the page a moment to apply the change before asking again.
+      setTimeout(refreshStatus, 400);
+    });
   }
+
+  // ── Status of the open tab ──
+
+  // Asks the content script on the open tab for the engine's snapshot. Calls
+  // back with null on any other page. `?tab=<id>` picks a tab for the tests.
+  function askTab(done) {
+    const ask = tabId => {
+      chrome.tabs.sendMessage(tabId, { type: 'quiet-feed:inspect' }, reply => {
+        done(chrome.runtime.lastError || !reply ? null : reply);
+      });
+    };
+    const forced = Number(new URLSearchParams(location.search).get('tab'));
+    if (forced) {
+      ask(forced);
+      return;
+    }
+    chrome.tabs.query({ active: true, currentWindow: true }, tabs => {
+      if (chrome.runtime.lastError || !tabs || !tabs[0] || tabs[0].id == null) done(null);
+      else ask(tabs[0].id);
+    });
+  }
+
+  function refreshStatus() {
+    askTab(reply => {
+      snapshot = reply && reply.site ? reply : null;
+      renderStatus();
+    });
+  }
+
+  function minutes(seconds) {
+    return Math.floor(seconds / 60);
+  }
+
+  // Why the Following feed isn't being opened, when it isn't.
+  const REDIRECT_NOTES = {
+    tripped: 'Paused until you close this tab: Instagram kept sending you back to For You.',
+    unavailable: 'Off on this page: the browser is blocking the storage it needs.',
+  };
+
+  function renderStatus() {
+    for (const filter of FILTERS) {
+      const { count, note } = controls[filter.id] || {};
+      const state = snapshot && snapshot.filters[filter.id];
+      if (count) {
+        count.hidden = !(state && state.enabled && state.hidden > 0);
+        count.textContent = state ? state.hidden + ' hidden' : '';
+      }
+      if (note) {
+        const reason = snapshot && state && state.enabled && (filter.features || []).includes('followingFeed')
+          ? REDIRECT_NOTES[snapshot.redirects.following] : '';
+        note.hidden = !reason;
+        note.textContent = reason || '';
+      }
+    }
+
+    copyBtn.hidden = !snapshot;
+    statusEl.hidden = !snapshot;
+    if (!snapshot) return;
+
+    const site = SITES.find(s => s.id === snapshot.site);
+    const parts = [snapshot.hiddenTotal === 1 ? '1 thing hidden on this page' : snapshot.hiddenTotal + ' things hidden on this page'];
+    const limit = snapshot.limit;
+    if (limit.state === 'reached') {
+      parts.push("today's " + minutes(limit.allowedSeconds) + ' minutes are used up');
+    } else if (limit.state !== 'off') {
+      parts.push(minutes(limit.usedSeconds) + ' of ' + minutes(limit.allowedSeconds) + ' min used today');
+    }
+    statusEl.textContent = (site ? site.label : snapshot.site) + ': ' + parts.join(' · ');
+    statusEl.classList.toggle('warn', limit.state === 'reached');
+  }
+
+  copyBtn.addEventListener('click', () => {
+    if (!snapshot) return;
+    const report = {
+      quietFeed: chrome.runtime.getManifest().version,
+      browser: navigator.userAgent,
+      state: snapshot,
+    };
+    navigator.clipboard.writeText(JSON.stringify(report, null, 2)).then(() => {
+      copyBtn.textContent = 'Copied. Check it for anything private before pasting';
+    }, () => {
+      copyBtn.textContent = "Couldn't copy";
+    });
+  });
 })();

@@ -10,6 +10,20 @@
  *   updateFilters(enabledMap, settings)         apply new toggles without reload
  *   destroyFilters()                            remove all filters and observers
  *   notify(message)                             show a short toast
+ *   inspect()                                   snapshot of every state below
+ *
+ * The engine holds several small state machines. Each has named states that
+ * inspect() reports, so the popup, the tests and bug reports all read the
+ * same thing instead of guessing from the page:
+ *
+ *   engine     idle -> waiting (no <body> yet) -> running -> idle (destroyed)
+ *   page       allowed | blocked (shield up, leaving) | redirecting
+ *   limit      off | exempt | counting | paused (tab hidden) | reached
+ *   redirects  per automatic redirect: on | tripped (loop guard) | unavailable
+ *   layout     narrow | wide
+ *
+ * Every element the engine hides carries data-ind-hidden="<filter id>", which
+ * answers "which filter hid this?" straight from DevTools.
  */
 
 (function (root) {
@@ -57,6 +71,10 @@
   let lastHref = '';
   let lastAllowedUrl = null;
   let shieldOn = false;
+  // 'allowed', 'blocked' or 'redirecting'. Set only by guardUrl().
+  let pageState = 'allowed';
+  // The filter whose rule is running, so hide() can record who hid what.
+  let currentFilter = null;
   let lastGesture = 0;
   let lastGestureTarget = null;
   let lastNarrow = null;
@@ -148,7 +166,7 @@
     for (const filter of filters) {
       if (!enabled[filter.id]) continue;
       for (const entry of filter.css || []) {
-        const item = Object.assign({}, typeof entry === 'string' ? { selector: entry } : entry);
+        const item = Object.assign({ filterId: filter.id }, typeof entry === 'string' ? { selector: entry } : entry);
         item.checkAncestor = HAS_RE.test(item.selector);
         if (item.media) next.hasMediaCss = true;
         next.css.push(item);
@@ -216,15 +234,31 @@
       !!(el.matches && el.matches('main, [role="main"], nav, [role="navigation"]'));
   }
 
+  // Marks el as hidden by the running filter. The first filter to hide an
+  // element keeps the credit.
+  function mark(el) {
+    if (!el.hasAttribute(HIDDEN_ATTR)) el.setAttribute(HIDDEN_ATTR, currentFilter || '1');
+  }
+
+  function withFilter(filterId, fn) {
+    const previous = currentFilter;
+    currentFilter = filterId || null;
+    try {
+      return fn();
+    } finally {
+      currentFilter = previous;
+    }
+  }
+
   function hide(el) {
     if (!el || el.nodeType !== 1 || isPageRoot(el)) return;
-    el.setAttribute(HIDDEN_ATTR, '1');
+    mark(el);
     el.style.setProperty('display', 'none', 'important');
   }
 
   function hideKeepSpace(el) {
     if (!el || el.nodeType !== 1) return;
-    el.setAttribute(HIDDEN_ATTR, '1');
+    mark(el);
     el.style.setProperty('visibility', 'hidden', 'important');
   }
 
@@ -502,7 +536,7 @@
   }
 
   function runRule(rule, el, textNode) {
-    safe(() => applyAction(rule, el, textNode));
+    safe(() => withFilter(rule.filterId, () => applyAction(rule, el, textNode)));
   }
 
   function applyCutoffs() {
@@ -513,7 +547,7 @@
       posts.forEach(post => {
         // 4 = Node.DOCUMENT_POSITION_FOLLOWING
         if (!post.hasAttribute(HIDDEN_ATTR) && (cutoff.marker.compareDocumentPosition(post) & 4)) {
-          hide(post);
+          withFilter(cutoff.filterId, () => hide(post));
         }
       });
     }
@@ -577,7 +611,7 @@
     // injected <style>, but it can't block inline styles set from script.
     for (const item of plan.css) {
       if (item.media && !mediaMatches(item.media)) continue;
-      eachMatch(rootEl, item.selector, hide, item.checkAncestor);
+      withFilter(item.filterId, () => eachMatch(rootEl, item.selector, hide, item.checkAncestor));
     }
     for (const rule of plan.selectorRules) {
       if (!onPath(rule)) continue;
@@ -860,6 +894,7 @@
   function guardUrl() {
     const hit = findBlock(location.pathname);
     if (hit) {
+      pageState = 'blocked';
       setShield(true);
       if (hit.rule.narrowRedirect && isNarrow() && redirectAllowed('search')) {
         location.replace(hit.rule.narrowRedirect);
@@ -871,9 +906,11 @@
     setShield(false);
     if (featureOn('followingFeed') && location.pathname === '/' &&
         !hasVariant(location.search) && redirectAllowed('following')) {
+      pageState = 'redirecting';
       location.replace(FOLLOWING_URL);
       return true;
     }
+    pageState = 'allowed';
     lastAllowedUrl = location.href;
     return false;
   }
@@ -1075,8 +1112,14 @@
       location.assign(site ? site.messagesPath : '/');
     });
     const moreTime = makeButton('5 more minutes', { background: 'transparent', color: fg }, () => {
+      flushUsage();
       const usage = readUsage();
       usage.extraMinutes = (usage.extraMinutes || 0) + 5;
+      // Far past the limit (the minutes were lowered mid-day), five more
+      // would still leave the stop screen up. Count them from now instead.
+      if (usage.seconds >= limitSeconds(usage)) {
+        usage.extraMinutes = Math.floor(usage.seconds / 60) + 5 - limitMinutes();
+      }
       writeUsage(usage);
       hideLimit();
     });
@@ -1114,6 +1157,69 @@
       limitShown = false;
       document.documentElement.style.removeProperty('overflow');
     }
+  }
+
+  // ── Inspection ──
+
+  function engineState() {
+    if (!filters.length) return 'idle';
+    return started ? 'running' : 'waiting';
+  }
+
+  function limitState() {
+    if (!featureOn('dailyLimit')) return 'off';
+    if (limitShown) return 'reached';
+    if (isLimitExempt()) return 'exempt';
+    return document.visibilityState === 'hidden' ? 'paused' : 'counting';
+  }
+
+  function redirectState(name) {
+    if (redirectOff(name)) return 'tripped';
+    return sessionPersists() ? 'on' : 'unavailable';
+  }
+
+  // A plain-data snapshot of every state machine in the engine. Safe to call
+  // at any time, including before initFilters and after destroyFilters.
+  function inspect() {
+    const counts = {};
+    let hiddenTotal = 0;
+    safe(() => document.querySelectorAll('[' + HIDDEN_ATTR + ']').forEach(el => {
+      // Something inside an already hidden block isn't a second thing hidden.
+      if (el.parentElement && el.parentElement.closest('[' + HIDDEN_ATTR + ']')) return;
+      const id = el.getAttribute(HIDDEN_ATTR);
+      counts[id] = (counts[id] || 0) + 1;
+      hiddenTotal++;
+    }));
+
+    const filterStates = {};
+    for (const filter of filters) {
+      filterStates[filter.id] = { enabled: !!enabled[filter.id], hidden: counts[filter.id] || 0 };
+    }
+
+    const limit = { state: limitState() };
+    if (limit.state !== 'off') {
+      const usage = readUsage();
+      limit.usedSeconds = Math.round(usage.seconds + unsavedSeconds);
+      limit.allowedSeconds = limitSeconds(usage);
+      limit.extraMinutes = usage.extraMinutes || 0;
+    }
+
+    const redirects = {};
+    if (featureOn('followingFeed')) redirects.following = redirectState('following');
+    if (plan.blockRules.some(entry => entry.rule.narrowRedirect)) redirects.search = redirectState('search');
+
+    return {
+      version: 1,
+      site: site && filters.length ? site.id : null,
+      path: location.pathname,
+      engine: engineState(),
+      page: filters.length ? pageState : 'allowed',
+      layout: isNarrow() ? 'narrow' : 'wide',
+      limit,
+      redirects,
+      hiddenTotal,
+      filters: filterStates,
+    };
   }
 
   function onVisibility() {
@@ -1241,13 +1347,14 @@
     styleEl = null;
     toastEl = null;
     started = false;
+    pageState = 'allowed';
     filters = [];
     plan = emptyPlan();
     seen = new WeakMap();
     cutoffs = [];
   }
 
-  const api = { initFilters, updateFilters, destroyFilters, notify: showToast };
+  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
