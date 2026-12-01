@@ -58,6 +58,21 @@ async function suiteDesktop(browser, tag) {
   check(S, 'hashtag text kept', (await text(page, '#hashtag')) === '#cats', await text(page, '#hashtag'));
   check(S, 'tab title count stripped', (await page.title()) === 'Instagram', await page.title());
 
+  // The state snapshot, and which filter hid what
+  const inspect = () => page.evaluate(() => window.__INSTA_INJECTOR.inspect());
+  const snap = await inspect();
+  check(S, 'inspect names the states', snap.version === 1 && snap.site === 'instagram' && snap.engine === 'running' &&
+    snap.page === 'allowed' && snap.layout === 'wide' && snap.limit.state === 'counting' &&
+    snap.redirects.following === 'on', JSON.stringify(snap));
+  check(S, 'inspect counts per filter', snap.filters.ads.enabled && snap.filters.ads.hidden === 2 &&
+    snap.filters.reels.hidden >= 1 && snap.hiddenTotal >= snap.filters.ads.hidden, JSON.stringify(snap.filters));
+  check(S, 'inspect total matches the filters', snap.hiddenTotal ===
+    Object.values(snap.filters).reduce((sum, f) => sum + f.hidden, 0), JSON.stringify(snap));
+  const owner = sel => page.evaluate(q => document.querySelector(q).getAttribute('data-ind-hidden'), sel);
+  check(S, 'hidden ad names its filter', (await owner('#post-sponsored')) === 'ads', await owner('#post-sponsored'));
+  check(S, 'hidden suggestion names its filter', (await owner('#post-suggested')) === 'suggestedPosts', await owner('#post-suggested'));
+  check(S, 'post after cutoff names its filter', (await owner('#post-after-cutoff-1')) === 'suggestedPosts', await owner('#post-after-cutoff-1'));
+
   // New content arriving after load
   await page.evaluate(() => {
     const feed = document.getElementById('feed');
@@ -191,8 +206,12 @@ async function suiteDesktop(browser, tag) {
   await gotoSafe(page, `${IG}/?variant=following`);
   const limitText = await text(page, '[data-ind-ui="limit"]');
   check(S, 'limit overlay shown', limitText && limitText.includes("Time's up") && limitText.includes('31 minutes'), limitText);
+  const reached = (await inspect()).limit;
+  check(S, 'inspect reports the limit reached', reached.state === 'reached' && reached.usedSeconds === 31 * 60 &&
+    reached.allowedSeconds === 30 * 60, JSON.stringify(reached));
   await gotoSafe(page, `${IG}/direct/inbox/`);
   check(S, 'no limit overlay in messages', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
+  check(S, 'inspect reports messages as exempt', (await inspect()).limit.state === 'exempt', JSON.stringify((await inspect()).limit));
   await gotoSafe(page, `${IG}/?variant=following`);
   await page.click('text=5 more minutes');
   await page.waitForTimeout(200);
@@ -206,8 +225,23 @@ async function suiteDesktop(browser, tag) {
   });
   await page.waitForTimeout(1300);
   check(S, 'overlay returns when extra time is used', !!(await page.$('[data-ind-ui="limit"]')), 'no overlay');
+  // Far past the limit, as after lowering the minutes mid-day
+  await page.click('text=5 more minutes');
+  await page.waitForTimeout(1300);
+  check(S, '5 more minutes works far past the limit', !(await page.$('[data-ind-ui="limit"]')), 'overlay came back');
+  const granted = (await inspect()).limit;
+  check(S, 'and grants five minutes from now', granted.state === 'counting' &&
+    granted.allowedSeconds - granted.usedSeconds > 4 * 60 && granted.allowedSeconds - granted.usedSeconds <= 5 * 60,
+    JSON.stringify(granted));
   await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ dailyLimit: false }, {}));
   check(S, 'overlay removed when limit is turned off', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
+  check(S, 'inspect reports the limit off', (await inspect()).limit.state === 'off', JSON.stringify((await inspect()).limit));
+  const idle = await page.evaluate(() => {
+    window.__INSTA_INJECTOR.destroyFilters();
+    return window.__INSTA_INJECTOR.inspect();
+  });
+  check(S, 'inspect is idle after destroy', idle.engine === 'idle' && idle.site === null && idle.hiddenTotal === 0 &&
+    Object.keys(idle.filters).length === 0, JSON.stringify(idle));
 
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
@@ -257,6 +291,8 @@ async function suiteFollowingLoop(browser, tag) {
   await page.waitForTimeout(1500);
   check(S, 'reload loop stops', navigations() === before && before < 12, `navigations=${navigations()}`);
   check(S, 'ends on a working feed', page.url() === `${IG}/` && !(await hidden(page, '#post-normal')), page.url());
+  const tripped = await page.evaluate(() => window.__INSTA_INJECTOR.inspect().redirects);
+  check(S, 'inspect reports the redirect tripped', tripped.following === 'tripped', JSON.stringify(tripped));
   await page.evaluate(() => { window.__sameDocument = true; });
   await page.click('a[href="/alice/"]');
   await page.waitForTimeout(300);
@@ -309,6 +345,8 @@ async function suiteMobileBridge(browser, tag) {
 
   await page.evaluate(buildInjectScript({ ...mobile.getDefaults(), ads: false }, mobile.getSettingDefaults()));
   await expectHidden(S, page, '#post-sponsored', false);
+
+  check(S, 'phone layout reported', await page.evaluate(() => window.__INSTA_INJECTOR.inspect().layout) === 'narrow', '');
 
   await page.evaluate(buildToastScript('Hello from the app'));
   check(S, 'native toast shows', (await toast(page)) === 'Hello from the app', await toast(page));

@@ -1,6 +1,6 @@
 /**
  * Content script — bridges chrome.storage with the shared filter engine.
- * Loaded on all instagram.com pages at document_start.
+ * Loaded on every supported site's pages at document_start.
  */
 
 (function () {
@@ -21,6 +21,12 @@
   // Missing entries fall back to each filter's default inside the engine.
   chrome.storage.sync.get(KEYS, (result) => {
     injector.initFilters(FILTERS, result.enabledFilters || {}, result.filterSettings || {});
+  });
+
+  // The popup asks what the engine is doing on this tab.
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || message.type !== 'quiet-feed:inspect') return;
+    sendResponse(injector.inspect());
   });
 
   // Apply popup changes live.

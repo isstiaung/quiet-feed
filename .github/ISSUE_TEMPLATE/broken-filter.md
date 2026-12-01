@@ -27,4 +27,13 @@ labels: broken-filter
 
 ```
 
+**Diagnostics** (Chrome extension only)
+<!-- Open the page, click the Quiet Feed icon, click "Copy diagnostics for a
+     bug report" and paste here. It includes the page's path, so check it
+     for anything private first. -->
+
+```json
+
+```
+
 **Screenshot** (optional, crop out personal details):
