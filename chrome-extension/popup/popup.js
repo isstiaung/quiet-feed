@@ -12,6 +12,13 @@
   const copyBtn = document.getElementById('copy-report');
   // The engine's last snapshot for the open tab, or null off Instagram and X.
   let snapshot = null;
+  // One block of rows per site, so the open tab's site can be listed first.
+  const groups = {};
+  // Why the Following feed isn't being opened, when it isn't.
+  const REDIRECT_NOTES = {
+    tripped: 'Paused until you close this tab: Instagram kept sending you back to For You.',
+    unavailable: 'Off on this page: the browser is blocking the storage it needs.',
+  };
   let enabledMap = {};
   let settings = {};
   // Controls per filter id, so toggles update in place and the list keeps
@@ -30,18 +37,22 @@
   function render() {
     listEl.innerHTML = '';
     for (const site of SITES) {
+      const group = document.createElement('section');
+      group.className = 'site-group';
+      groups[site.id] = group;
       const heading = document.createElement('h2');
       heading.className = 'site-heading';
       heading.textContent = site.label;
-      listEl.appendChild(heading);
+      group.appendChild(heading);
       for (const filter of FILTERS) {
-        if ((filter.site || 'instagram') === site.id) renderFilter(filter);
+        if ((filter.site || 'instagram') === site.id) renderFilter(filter, group);
       }
+      listEl.appendChild(group);
     }
     updateToggleAllBtn();
   }
 
-  function renderFilter(filter) {
+  function renderFilter(filter, group) {
     controls[filter.id] = {};
     const row = document.createElement('div');
     row.className = 'filter-row';
@@ -100,7 +111,7 @@
 
     row.appendChild(info);
     row.appendChild(toggle);
-    listEl.appendChild(row);
+    group.appendChild(row);
   }
 
   function renderSetting(filter) {
@@ -138,6 +149,7 @@
       if (select) select.disabled = !enabledMap[filter.id];
     }
     updateToggleAllBtn();
+    renderStatus();
   }
 
   function allEnabled() {
@@ -196,22 +208,23 @@
     return Math.floor(seconds / 60);
   }
 
-  // Why the Following feed isn't being opened, when it isn't.
-  const REDIRECT_NOTES = {
-    tripped: 'Paused until you close this tab: Instagram kept sending you back to For You.',
-    unavailable: 'Off on this page: the browser is blocking the storage it needs.',
-  };
+  function hiddenText(total) {
+    if (!total) return 'Nothing hidden on this page';
+    return total === 1 ? '1 thing hidden on this page' : total + ' things hidden on this page';
+  }
 
   function renderStatus() {
     for (const filter of FILTERS) {
       const { count, note } = controls[filter.id] || {};
-      const state = snapshot && snapshot.filters[filter.id];
+      // A filter just switched off here stops showing its count at once,
+      // before the page has answered.
+      const state = snapshot && enabledMap[filter.id] ? snapshot.filters[filter.id] : null;
       if (count) {
         count.hidden = !(state && state.enabled && state.hidden > 0);
         count.textContent = state ? state.hidden + ' hidden' : '';
       }
       if (note) {
-        const reason = snapshot && state && state.enabled && (filter.features || []).includes('followingFeed')
+        const reason = state && state.enabled && (filter.features || []).includes('followingFeed')
           ? REDIRECT_NOTES[snapshot.redirects.following] : '';
         note.hidden = !reason;
         note.textContent = reason || '';
@@ -222,15 +235,24 @@
     statusEl.hidden = !snapshot;
     if (!snapshot) return;
 
+    // The site you are looking at is listed first.
+    const group = groups[snapshot.site];
+    if (group && listEl.firstChild !== group) listEl.prepend(group);
+
     const site = SITES.find(s => s.id === snapshot.site);
-    const parts = [snapshot.hiddenTotal === 1 ? '1 thing hidden on this page' : snapshot.hiddenTotal + ' things hidden on this page'];
+    const main = document.createElement('div');
+    main.className = 'status-main';
+    main.textContent = (site ? site.label : snapshot.site) + ' · ' + hiddenText(snapshot.hiddenTotal);
+    statusEl.replaceChildren(main);
+
     const limit = snapshot.limit;
-    if (limit.state === 'reached') {
-      parts.push("today's " + minutes(limit.allowedSeconds) + ' minutes are used up');
-    } else if (limit.state !== 'off') {
-      parts.push(minutes(limit.usedSeconds) + ' of ' + minutes(limit.allowedSeconds) + ' min used today');
+    if (limit.state !== 'off') {
+      const time = document.createElement('div');
+      time.textContent = limit.state === 'reached'
+        ? "Today's " + minutes(limit.allowedSeconds) + ' minutes are used up'
+        : minutes(limit.usedSeconds) + ' of ' + minutes(limit.allowedSeconds) + ' minutes used today';
+      statusEl.appendChild(time);
     }
-    statusEl.textContent = (site ? site.label : snapshot.site) + ': ' + parts.join(' · ');
     statusEl.classList.toggle('warn', limit.state === 'reached');
   }
 
