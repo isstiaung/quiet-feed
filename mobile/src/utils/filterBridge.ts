@@ -26,3 +26,24 @@ true;
 export function buildToastScript(message: string): string {
   return `window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.notify(${JSON.stringify(message)}); true;`;
 }
+
+/**
+ * Applies changed choices to a page that is already open, without reloading
+ * it. A page still loading picks them up from the inject script instead.
+ */
+export function buildUpdateScript(enabledMap: EnabledMap, settings: SettingsMap): string {
+  return `window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.updateFilters(${JSON.stringify(enabledMap)}, ${JSON.stringify(settings)}); true;`;
+}
+
+/**
+ * Tells a page whether the user can see it. A site kept loaded behind
+ * Settings, or behind the other site, still believes it is visible, so
+ * without this its daily limit would keep counting and its videos could
+ * keep playing.
+ */
+export function buildForegroundScript(onScreen: boolean): string {
+  const pause = onScreen
+    ? ''
+    : `document.querySelectorAll('video, audio').forEach(function (m) { m.pause(); });`;
+  return `try { window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.setForeground(${onScreen}); ${pause} } catch (e) {} true;`;
+}

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   BackHandler,
   Platform,
   StyleSheet,
@@ -10,8 +9,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import WebView, { WebViewNavigation } from 'react-native-webview';
-import { buildInjectScript, buildToastScript } from '../utils/filterBridge';
-import { loadFilters, loadSettings } from '../utils/storage';
+import {
+  buildForegroundScript,
+  buildInjectScript,
+  buildToastScript,
+  buildUpdateScript,
+} from '../utils/filterBridge';
 import { EnabledMap, SITES, SettingsMap, blockedMessageFor, startUrl } from '../utils/filters';
 
 const USER_AGENT =
@@ -22,6 +25,9 @@ const USER_AGENT =
 const ALLOWED_SCHEMES = /^(https?|about|data|blob):/i;
 
 interface Props {
+  config: Config;
+  /** False while Settings covers this screen. */
+  active: boolean;
   onOpenSettings: () => void;
 }
 
@@ -35,39 +41,33 @@ interface LoadRequest {
   isTopFrame?: boolean;
 }
 
-export default function WebViewScreen({ onOpenSettings }: Props) {
-  const [config, setConfig] = useState<Config | null>(null);
+export default function WebViewScreen({ config, active, onOpenSettings }: Props) {
   const [activeSite, setActiveSite] = useState(SITES[0].id);
   // Sites opened so far. Each keeps its WebView, so switching keeps your place.
   const [opened, setOpened] = useState<string[]>([SITES[0].id]);
   const backHandlers = useRef<Record<string, () => boolean>>({});
 
-  // Settings load before any WebView mounts, so the first page already has
-  // the right filters. Coming back from Settings remounts this screen.
+  // What the open pages run. It follows the choices only while this screen
+  // is showing, so a round of toggles in Settings reaches the pages once.
+  const [applied, setApplied] = useState(config);
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([loadFilters(), loadSettings()]).then(([enabledMap, settings]) => {
-      if (!cancelled) setConfig({ enabledMap, settings });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (active) setApplied(config);
+  }, [active, config]);
 
   const injectScript = useMemo(
-    () => (config ? buildInjectScript(config.enabledMap, config.settings) : ''),
-    [config],
+    () => buildInjectScript(applied.enabledMap, applied.settings),
+    [applied],
   );
 
   // Android back button goes back inside the visible site.
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
+    if (Platform.OS !== 'android' || !active) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       const handler = backHandlers.current[activeSite];
       return handler ? handler() : false;
     });
     return () => subscription.remove();
-  }, [activeSite]);
+  }, [activeSite, active]);
 
   const switchTo = (siteId: string) => {
     setActiveSite(siteId);
@@ -100,26 +100,21 @@ export default function WebViewScreen({ onOpenSettings }: Props) {
           <Text style={styles.settingsIcon}>&#9881;</Text>
         </TouchableOpacity>
       </View>
-      {config ? (
-        <View style={styles.body}>
-          {opened.map(siteId => (
-            <SiteWebView
-              key={siteId}
-              siteId={siteId}
-              visible={siteId === activeSite}
-              config={config}
-              injectScript={injectScript}
-              registerBack={handler => {
-                backHandlers.current[siteId] = handler;
-              }}
-            />
-          ))}
-        </View>
-      ) : (
-        <View style={styles.loading}>
-          <ActivityIndicator color="#8e8e8e" />
-        </View>
-      )}
+      <View style={styles.body}>
+        {opened.map(siteId => (
+          <SiteWebView
+            key={siteId}
+            siteId={siteId}
+            visible={siteId === activeSite}
+            onScreen={active && siteId === activeSite}
+            config={applied}
+            injectScript={injectScript}
+            registerBack={handler => {
+              backHandlers.current[siteId] = handler;
+            }}
+          />
+        ))}
+      </View>
     </SafeAreaView>
   );
 }
@@ -127,15 +122,40 @@ export default function WebViewScreen({ onOpenSettings }: Props) {
 interface SiteWebViewProps {
   siteId: string;
   visible: boolean;
+  /** True when the user can actually see this site. */
+  onScreen: boolean;
   config: Config;
   injectScript: string;
   registerBack: (handler: () => boolean) => void;
 }
 
-function SiteWebView({ siteId, visible, config, injectScript, registerBack }: SiteWebViewProps) {
+function SiteWebView({ siteId, visible, onScreen, config, injectScript, registerBack }: SiteWebViewProps) {
   const webViewRef = useRef<WebView>(null);
   const canGoBack = useRef(false);
-  const source = useMemo(() => ({ uri: startUrl(siteId, config.enabledMap) }), [siteId, config]);
+  // Decided once. A new source would reload the page and lose your place.
+  const [source] = useState(() => ({ uri: startUrl(siteId, config.enabledMap) }));
+
+  // Changed choices reach the open page without a reload.
+  const lastConfig = useRef(config);
+  useEffect(() => {
+    if (lastConfig.current === config) return;
+    lastConfig.current = config;
+    webViewRef.current?.injectJavaScript(buildUpdateScript(config.enabledMap, config.settings));
+  }, [config]);
+
+  // A site you can't see stops counting time and stops playing sound.
+  const isOnScreen = useRef(onScreen);
+  useEffect(() => {
+    if (isOnScreen.current === onScreen) return;
+    isOnScreen.current = onScreen;
+    webViewRef.current?.injectJavaScript(buildForegroundScript(onScreen));
+  }, [onScreen]);
+
+  // A page that finishes loading while covered starts a fresh engine, which
+  // assumes it is on screen.
+  const onLoadEnd = () => {
+    if (!isOnScreen.current) webViewRef.current?.injectJavaScript(buildForegroundScript(false));
+  };
 
   useEffect(() => {
     registerBack(() => {
@@ -175,6 +195,7 @@ function SiteWebView({ siteId, visible, config, injectScript, registerBack }: Si
         style={styles.webview}
         onNavigationStateChange={onNavigationStateChange}
         onShouldStartLoadWithRequest={onShouldStartLoad}
+        onLoadEnd={onLoadEnd}
         injectedJavaScriptBeforeContentLoaded={injectScript}
         injectedJavaScript={injectScript}
         javaScriptEnabled={true}
@@ -243,10 +264,5 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
-  },
-  loading: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 });

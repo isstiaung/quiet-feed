@@ -8,7 +8,7 @@ const path = require('path');
 const { chromium, webkit } = require('playwright');
 const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast } = require('./helpers');
 
-const { buildInjectScript, buildToastScript } = require('./.compiled/utils/filterBridge.js');
+const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript } = require('./.compiled/utils/filterBridge.js');
 const mobile = require('./.compiled/utils/filters.js');
 
 const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
@@ -346,6 +346,39 @@ async function suiteMobileBridge(browser, tag) {
   await page.evaluate(buildInjectScript({ ...mobile.getDefaults(), ads: false }, mobile.getSettingDefaults()));
   await expectHidden(S, page, '#post-sponsored', false);
 
+  // Changed choices reach the open page without reloading it
+  await page.evaluate(() => { window.__samePage = true; });
+  await page.evaluate(buildUpdateScript(mobile.getDefaults(), mobile.getSettingDefaults()));
+  await expectHidden(S, page, '#post-sponsored', true);
+  await page.evaluate(buildUpdateScript({ ...mobile.getDefaults(), ads: false }, mobile.getSettingDefaults()));
+  await expectHidden(S, page, '#post-sponsored', false);
+  check(S, 'live update keeps the page', await page.evaluate(() => window.__samePage === true), 'page reloaded');
+
+  // A site covered by Settings or by the other site: no time counted, no playback
+  const usedNow = () => page.evaluate(() => window.__INSTA_INJECTOR.inspect().limit.usedSeconds);
+  await page.waitForTimeout(2200);
+  const usedBefore = await usedNow();
+  check(S, 'time counts while on screen', usedBefore >= 1, `used=${usedBefore}`);
+  await page.evaluate(buildForegroundScript(false));
+  const covered = await page.evaluate(() => window.__INSTA_INJECTOR.inspect());
+  check(S, 'covered page reports paused', covered.foreground === false && covered.limit.state === 'paused', JSON.stringify(covered.limit));
+  await page.waitForTimeout(2200);
+  check(S, 'no time counted while covered', (await usedNow()) === usedBefore, `before=${usedBefore} after=${await usedNow()}`);
+  const playedCovered = await page.evaluate(async () => {
+    const v = document.querySelector('video');
+    if (!v) return 'no video';
+    v.dispatchEvent(new Event('play'));
+    document.body.click();
+    v.play().catch(() => {});
+    await new Promise(r => setTimeout(r, 150));
+    return v.paused;
+  });
+  check(S, 'nothing plays while covered', playedCovered === true, `paused=${playedCovered}`);
+  await page.evaluate(buildForegroundScript(true));
+  await page.waitForTimeout(2200);
+  const uncovered = await page.evaluate(() => window.__INSTA_INJECTOR.inspect());
+  check(S, 'counting resumes on screen', uncovered.foreground === true && uncovered.limit.state === 'counting' &&
+    uncovered.limit.usedSeconds > usedBefore && uncovered.limit.usedSeconds <= usedBefore + 4, JSON.stringify(uncovered.limit));
   check(S, 'phone layout reported', await page.evaluate(() => window.__INSTA_INJECTOR.inspect().layout) === 'narrow', '');
 
   await page.evaluate(buildToastScript('Hello from the app'));
