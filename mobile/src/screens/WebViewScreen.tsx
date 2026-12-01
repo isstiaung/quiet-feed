@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import WebView, { WebViewNavigation } from 'react-native-webview';
 import {
-  PAUSE_MEDIA_SCRIPT,
+  buildForegroundScript,
   buildInjectScript,
   buildToastScript,
   buildUpdateScript,
@@ -143,12 +143,19 @@ function SiteWebView({ siteId, visible, onScreen, config, injectScript, register
     webViewRef.current?.injectJavaScript(buildUpdateScript(config.enabledMap, config.settings));
   }, [config]);
 
-  // A site you switched away from shouldn't keep playing sound.
-  const wasOnScreen = useRef(onScreen);
+  // A site you can't see stops counting time and stops playing sound.
+  const isOnScreen = useRef(onScreen);
   useEffect(() => {
-    if (wasOnScreen.current && !onScreen) webViewRef.current?.injectJavaScript(PAUSE_MEDIA_SCRIPT);
-    wasOnScreen.current = onScreen;
+    if (isOnScreen.current === onScreen) return;
+    isOnScreen.current = onScreen;
+    webViewRef.current?.injectJavaScript(buildForegroundScript(onScreen));
   }, [onScreen]);
+
+  // A page that finishes loading while covered starts a fresh engine, which
+  // assumes it is on screen.
+  const onLoadEnd = () => {
+    if (!isOnScreen.current) webViewRef.current?.injectJavaScript(buildForegroundScript(false));
+  };
 
   useEffect(() => {
     registerBack(() => {
@@ -188,6 +195,7 @@ function SiteWebView({ siteId, visible, onScreen, config, injectScript, register
         style={styles.webview}
         onNavigationStateChange={onNavigationStateChange}
         onShouldStartLoadWithRequest={onShouldStartLoad}
+        onLoadEnd={onLoadEnd}
         injectedJavaScriptBeforeContentLoaded={injectScript}
         injectedJavaScript={injectScript}
         javaScriptEnabled={true}

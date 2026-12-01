@@ -61,7 +61,7 @@ __INSTA_INJECTOR.inspect()
 |---|---|---|
 | `engine` | `idle`, `waiting` (no `<body>` yet), `running` | `initFilters`, `start`, `destroyFilters` |
 | `page` | `allowed`, `blocked` (hidden and leaving), `redirecting` | `guardUrl` only |
-| `limit.state` | `off`, `exempt`, `counting`, `paused`, `reached` | `trackUsage`, `showLimit`, `hideLimit` |
+| `limit.state` | `off`, `exempt`, `counting`, `paused` (tab hidden, or covered in the app), `reached` | `trackUsage`, `showLimit`, `hideLimit`, `setForeground` |
 | `redirects.following`, `redirects.search` | `on`, `tripped` (loop guard gave up for this tab), `unavailable` (no session storage) | `redirectAllowed` |
 | `layout` | `narrow`, `wide` | `onResize` |
 | `filters[id]` | `enabled`, and `hidden`, the number of things it hides right now | `updateFilters`, every pass |

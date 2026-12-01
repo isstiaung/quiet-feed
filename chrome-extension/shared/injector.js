@@ -11,6 +11,7 @@
  *   destroyFilters()                            remove all filters and observers
  *   notify(message)                             show a short toast
  *   inspect()                                   snapshot of every state below
+ *   setForeground(on)                           the host app says whether the page is on screen
  *
  * The engine holds several small state machines. Each has named states that
  * inspect() reports, so the popup, the tests and bug reports all read the
@@ -18,7 +19,7 @@
  *
  *   engine     idle -> waiting (no <body> yet) -> running -> idle (destroyed)
  *   page       allowed | blocked (shield up, leaving) | redirecting
- *   limit      off | exempt | counting | paused (tab hidden) | reached
+ *   limit      off | exempt | counting | paused (tab hidden or covered) | reached
  *   redirects  per automatic redirect: on | tripped (loop guard) | unavailable
  *   layout     narrow | wide
  *
@@ -75,6 +76,9 @@
   let pageState = 'allowed';
   // The filter whose rule is running, so hide() can record who hid what.
   let currentFilter = null;
+  // False while the mobile app shows another screen over this page. The
+  // page itself still reports "visible" there, so the app has to say.
+  let foreground = true;
   let lastGesture = 0;
   let lastGestureTarget = null;
   let lastNarrow = null;
@@ -727,7 +731,7 @@
   function onPlay(e) {
     const media = e.target;
     if (!media || typeof media.pause !== 'function') return;
-    if (shieldOn || limitShown) {
+    if (shieldOn || limitShown || !foreground) {
       media.pause();
       return;
     }
@@ -1025,7 +1029,7 @@
       hideLimit();
       return;
     }
-    const visible = document.visibilityState !== 'hidden';
+    const visible = isOnScreen();
     if (visible && !limitShown && !isLimitExempt()) unsavedSeconds += elapsed;
     if (unsavedSeconds >= 5 || (!visible && unsavedSeconds > 0)) flushUsage();
     updateLimitOverlay();
@@ -1170,7 +1174,7 @@
     if (!featureOn('dailyLimit')) return 'off';
     if (limitShown) return 'reached';
     if (isLimitExempt()) return 'exempt';
-    return document.visibilityState === 'hidden' ? 'paused' : 'counting';
+    return isOnScreen() ? 'counting' : 'paused';
   }
 
   function redirectState(name) {
@@ -1215,11 +1219,30 @@
       engine: engineState(),
       page: filters.length ? pageState : 'allowed',
       layout: isNarrow() ? 'narrow' : 'wide',
+      foreground,
       limit,
       redirects,
       hiddenTotal,
       filters: filterStates,
     };
+  }
+
+  function isOnScreen() {
+    return foreground && document.visibilityState !== 'hidden';
+  }
+
+  // Time on a covered page doesn't count toward the limit, and nothing on
+  // it may start playing.
+  function setForeground(on) {
+    on = !!on;
+    if (on === foreground) return;
+    foreground = on;
+    if (on) {
+      lastTickAt = Date.now();
+    } else {
+      flushUsage();
+      pauseAllMedia();
+    }
   }
 
   function onVisibility() {
@@ -1347,6 +1370,7 @@
     styleEl = null;
     toastEl = null;
     started = false;
+    foreground = true;
     pageState = 'allowed';
     filters = [];
     plan = emptyPlan();
@@ -1354,7 +1378,7 @@
     cutoffs = [];
   }
 
-  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect };
+  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, setForeground };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
