@@ -4,8 +4,9 @@ Use Instagram and X for the people you follow and your messages, without the
 parts built to keep you scrolling. It comes as a Chrome extension and as an
 Android and iOS app that wraps both sites' mobile websites.
 
-This is a do-it-yourself project. There are no store listings: you load the
-extension yourself and build the app yourself.
+This is a do-it-yourself project. There are no store listings. Each
+[release](https://github.com/isstiaung/quiet-feed/releases) has the extension
+as a zip and the Android app as an APK, or you can build both yourself.
 
 > Not affiliated with, endorsed by, or connected to Instagram, Meta, X or
 > X Corp. Instagram is a trademark of Meta Platforms, Inc. X is a trademark
@@ -57,18 +58,42 @@ site ships new markup. See [Limitations](#limitations).
 
 ## Install
 
-### Chrome extension
+### Browser extension
 
-There is no build step.
+Works in Chrome, Brave, Edge, Arc and other Chromium browsers.
 
-1. Clone this repository.
-2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose the `chrome-extension` folder.
+1. Download `quiet-feed-extension-<version>.zip` from the latest
+   [release](https://github.com/isstiaung/quiet-feed/releases) and unzip it
+   somewhere it can stay. Or clone this repository; the folder is then
+   `chrome-extension`. There is no build step.
+2. Open `chrome://extensions` (`brave://extensions` in Brave) and turn on
+   **Developer mode**.
+3. Click **Load unpacked** and choose the unzipped `quiet-feed-extension`
+   folder.
 4. Open instagram.com or x.com. Use the toolbar icon to change filters.
 
-It also works in other Chromium browsers such as Edge, Brave and Arc.
+To update, replace the folder's contents with the new release (or
+`git pull`), then press the reload arrow on the extension's card. Your
+filter choices are kept, and they survive moving the folder.
 
-### Android and iOS app
+Browsers only install packaged extensions from a store, so loading the
+folder by hand is the one way to install without a listing.
+
+### Android app
+
+On the phone, open the latest
+[release](https://github.com/isstiaung/quiet-feed/releases), download
+`quiet-feed-<version>.apk` and open it. Android asks you to allow installs
+from your browser the first time.
+
+To be told about new versions, add this repository's URL to
+[Obtainium](https://obtainium.imranr.dev), which watches the releases and
+installs each new APK over the old one.
+
+Log in with a username and password inside the app. "Sign in with Google" and
+"Sign in with Apple" don't work inside an embedded web view.
+
+### Building the app yourself (Android and iOS)
 
 The app is built with Expo and React Native. You need Node 20 or newer, and
 the Android SDK with JDK 17 or Xcode.
@@ -84,8 +109,7 @@ emulator, and serves its code from your computer. Switch between Instagram
 and X with the toggle at the top. Each site keeps its own login. Changing
 filters doesn't reload the sites, so you keep your place.
 
-Log in with a username and password inside the app. "Sign in with Google" and
-"Sign in with Apple" don't work inside an embedded web view.
+There is no release build for iOS; building it yourself is the only way.
 
 To build a standalone Android APK instead:
 
@@ -98,9 +122,11 @@ cd android
 ```
 
 The APK is signed with the default debug key, which is fine for your own
-devices. Publishing to a store needs your own signing key. Install it on a
-phone with `adb install -r app-release.apk`, or copy it over and allow
-installs from unknown sources.
+devices. It is a different key from the one releases are signed with, and
+Android won't install one over the other: uninstall first when switching
+between a release and your own build. Install it on a phone with
+`adb install -r app-release.apk`, or copy it over and allow installs from
+unknown sources.
 
 ## Privacy
 

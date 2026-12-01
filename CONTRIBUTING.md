@@ -97,6 +97,37 @@ named feature.
 4. Add a mock page to `tests/` and a test file like `tests/x.test.js`.
 5. The mobile app picks the site up automatically in its site switcher.
 
+## Releasing
+
+A release is a git tag. Pushing it makes GitHub build the extension zip and
+a signed Android APK and publish them
+(`.github/workflows/release.yml`).
+
+```
+npm run set-version 1.3.0     # writes the version to every file that has one
+# commit that, and merge it to main
+git tag v1.3.0 && git push origin v1.3.0
+```
+
+The workflow refuses a tag that doesn't match the version in the files.
+To try the build without publishing, run the workflow by hand from the
+Actions tab. A pull request that touches the workflow does the same.
+
+Once per repository, the Android signing key has to be created and stored
+in the repository's secrets:
+
+```
+bash scripts/setup-android-signing.sh
+```
+
+Keep the keystore file and its password. Android only updates an app with
+one signed by the same key, so losing them means everyone has to uninstall
+and install again.
+
+The extension's `key` in `manifest.json` is a public key that fixes its id.
+Don't change it: a new id makes browsers treat it as a different extension
+and drop everyone's settings.
+
 ## Pull requests
 
 - Keep each pull request to one fix or feature.

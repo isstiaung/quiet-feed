@@ -32,6 +32,12 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     let [worker] = context.serviceWorkers();
     if (!worker) worker = await context.waitForEvent('serviceworker', { timeout: 10000 });
     const extId = new URL(worker.url()).host;
+    // The manifest's key fixes the id, so the extension keeps its settings
+    // whichever folder it is loaded from.
+    const publicKey = Buffer.from(JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8')).key, 'base64');
+    const expectedId = require('crypto').createHash('sha256').update(publicKey).digest('hex').slice(0, 32)
+      .replace(/./g, c => String.fromCharCode(97 + parseInt(c, 16)));
+    check('extension id comes from the manifest key', extId === expectedId, `${extId} vs ${expectedId}`);
     await new Promise(r => setTimeout(r, 500));
     const stored = await worker.evaluate(() => new Promise(r => chrome.storage.sync.get(['enabledFilters', 'filterSettings'], r)));
     const filterCount = await worker.evaluate(() => self.__INSTA_FILTERS.length);

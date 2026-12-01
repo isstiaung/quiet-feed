@@ -30,6 +30,9 @@ jobs:
       - name: Generated files are in sync
         run: npm run check
 
+      - name: Version is the same in every file
+        run: node scripts/set-version.js --check "$(node -p "require('./package.json').version")"
+
       - name: Type-check mobile app
         run: npm run typecheck
         working-directory: mobile

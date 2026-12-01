@@ -10,6 +10,7 @@ change it.
 npm run sync                      # after ANY edit in shared/
 npm test                          # sync check, engine + X + extension tests
 (cd mobile && npm run typecheck)  # after editing mobile/
+npm run set-version 1.3.0         # the only way to change the version
 ```
 
 ## Rules
@@ -28,5 +29,9 @@ npm test                          # sync check, engine + X + extension tests
 - When a filter misbehaves on the live site, ask for the element's outerHTML
   and the popup's "Copy diagnostics" output. `data-ind-hidden` on an element
   names the filter that hid it.
+- Releases are tags (`v1.3.0`); see "Releasing" in CONTRIBUTING.md. Never
+  change `key` in `chrome-extension/manifest.json`, and never handle the
+  Android signing key or its password: the user runs
+  `scripts/setup-android-signing.sh` themselves.
 - The mobile app can't be run here. Keep logic in `mobile/src/utils/`, which
   `tests/compile-mobile.js` compiles so the tests can cover it.

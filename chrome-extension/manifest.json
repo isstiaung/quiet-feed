@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quiet Feed",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Removes reels, ads, suggestions, trends and other distractions from Instagram and X, with an optional daily time limit.",
   "permissions": [
     "storage"
@@ -37,5 +37,6 @@
   "background": {
     "service_worker": "background.js"
   },
-  "homepage_url": "https://github.com/isstiaung/quiet-feed"
+  "homepage_url": "https://github.com/isstiaung/quiet-feed",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtjIjxX9aL+ueNJ5/kq4goR3VK9wn+bfxEM3j/CL42eUARoCCwpDOlDDWYjy6hB4SNWqpMHjKf3Kpwd/UL+RdPfJlnfWsWG4Me9TjNR+U1tnF5IF5sH4qn9cVyADtyXYZxBb6VZifjlObP8mCtp/cPLSsioJmyB+IJBpUOBPivSBhjKNcKVV3VWYU6O2m7XRAsaTpMVdb9tmuh8tzTrts/GuPVB+Uq17YvsjdtnLV2JjGup0FSltS/AV+1ShPMCDNDYLs4cac7xeEKMYA3czZlg6lZwkFpkAi/TY9zTuQhgvYGeUPSAsrReT0AcfDCathV7DgPu/nPpeUyLBtbQ8D3wIDAQAB"
 }
