@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback } from 'react';
 import {
   SectionList,
   StyleSheet,
@@ -15,42 +15,29 @@ import {
   SITES,
   SettingsMap,
   filtersForSite,
-  getDefaults,
-  getSettingDefaults,
 } from '../utils/filters';
 
 const SECTIONS = SITES.map(site => ({ title: site.label, data: filtersForSite(site.id) }));
-import { loadFilters, loadSettings, saveFilters, saveSettings } from '../utils/storage';
 
 interface Props {
+  enabledMap: EnabledMap;
+  settings: SettingsMap;
+  onChangeEnabled: (enabledMap: EnabledMap) => void;
+  onChangeSettings: (settings: SettingsMap) => void;
   onBack: () => void;
 }
 
-export default function SettingsScreen({ onBack }: Props) {
-  const [enabledMap, setEnabledMap] = useState<EnabledMap>(getDefaults());
-  const [settings, setSettings] = useState<SettingsMap>(getSettingDefaults());
-
-  useEffect(() => {
-    loadFilters().then(setEnabledMap);
-    loadSettings().then(setSettings);
-  }, []);
-
+// The choices live in App, already read from storage, so this screen never
+// shows defaults first or saves over choices it hasn't loaded yet.
+export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, onChangeSettings, onBack }: Props) {
   const toggleFilter = useCallback(
-    (id: string) => {
-      const updated = { ...enabledMap, [id]: !enabledMap[id] };
-      setEnabledMap(updated);
-      saveFilters(updated);
-    },
-    [enabledMap],
+    (id: string) => onChangeEnabled({ ...enabledMap, [id]: !enabledMap[id] }),
+    [enabledMap, onChangeEnabled],
   );
 
   const updateSetting = useCallback(
-    (key: string, value: number) => {
-      const updated = { ...settings, [key]: value };
-      setSettings(updated);
-      saveSettings(updated);
-    },
-    [settings],
+    (key: string, value: number) => onChangeSettings({ ...settings, [key]: value }),
+    [settings, onChangeSettings],
   );
 
   const allEnabled = FILTERS.every(f => enabledMap[f.id]);
@@ -60,9 +47,8 @@ export default function SettingsScreen({ onBack }: Props) {
     for (const f of FILTERS) {
       updated[f.id] = !allEnabled;
     }
-    setEnabledMap(updated);
-    saveFilters(updated);
-  }, [allEnabled]);
+    onChangeEnabled(updated);
+  }, [allEnabled, onChangeEnabled]);
 
   const renderItem = ({ item }: { item: FilterRule }) => {
     const on = !!enabledMap[item.id];
@@ -131,7 +117,7 @@ export default function SettingsScreen({ onBack }: Props) {
                 {allEnabled ? 'Disable All' : 'Enable All'}
               </Text>
             </TouchableOpacity>
-            <Text style={styles.footnote}>Changes apply when you go back to Instagram.</Text>
+            <Text style={styles.footnote}>Changes apply when you go back. Your place is kept.</Text>
           </View>
         }
       />

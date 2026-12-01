@@ -81,7 +81,8 @@ npm run android   # or: npm run ios
 
 That builds a development version, installs it on a connected phone or
 emulator, and serves its code from your computer. Switch between Instagram
-and X with the toggle at the top. Each site keeps its own login.
+and X with the toggle at the top. Each site keeps its own login. Changing
+filters doesn't reload the sites, so you keep your place.
 
 Log in with a username and password inside the app. "Sign in with Google" and
 "Sign in with Apple" don't work inside an embedded web view.

@@ -26,3 +26,15 @@ true;
 export function buildToastScript(message: string): string {
   return `window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.notify(${JSON.stringify(message)}); true;`;
 }
+
+/**
+ * Applies changed choices to a page that is already open, without reloading
+ * it. A page still loading picks them up from the inject script instead.
+ */
+export function buildUpdateScript(enabledMap: EnabledMap, settings: SettingsMap): string {
+  return `window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.updateFilters(${JSON.stringify(enabledMap)}, ${JSON.stringify(settings)}); true;`;
+}
+
+/** Pauses anything playing in a page that just went out of view. */
+export const PAUSE_MEDIA_SCRIPT =
+  `try { document.querySelectorAll('video, audio').forEach(function (m) { m.pause(); }); } catch (e) {} true;`;

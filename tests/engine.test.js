@@ -8,7 +8,7 @@ const path = require('path');
 const { chromium, webkit } = require('playwright');
 const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast } = require('./helpers');
 
-const { buildInjectScript, buildToastScript } = require('./.compiled/utils/filterBridge.js');
+const { buildInjectScript, buildToastScript, buildUpdateScript } = require('./.compiled/utils/filterBridge.js');
 const mobile = require('./.compiled/utils/filters.js');
 
 const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
@@ -346,6 +346,13 @@ async function suiteMobileBridge(browser, tag) {
   await page.evaluate(buildInjectScript({ ...mobile.getDefaults(), ads: false }, mobile.getSettingDefaults()));
   await expectHidden(S, page, '#post-sponsored', false);
 
+  // Changed choices reach the open page without reloading it
+  await page.evaluate(() => { window.__samePage = true; });
+  await page.evaluate(buildUpdateScript(mobile.getDefaults(), mobile.getSettingDefaults()));
+  await expectHidden(S, page, '#post-sponsored', true);
+  await page.evaluate(buildUpdateScript({ ...mobile.getDefaults(), ads: false }, mobile.getSettingDefaults()));
+  await expectHidden(S, page, '#post-sponsored', false);
+  check(S, 'live update keeps the page', await page.evaluate(() => window.__samePage === true), 'page reloaded');
   check(S, 'phone layout reported', await page.evaluate(() => window.__INSTA_INJECTOR.inspect().layout) === 'narrow', '');
 
   await page.evaluate(buildToastScript('Hello from the app'));
