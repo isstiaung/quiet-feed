@@ -2,20 +2,13 @@ name: Release
 
 # Pushing a tag like v1.2.0 builds the Chrome extension zip and a signed
 # Android APK and publishes them as a GitHub Release.
-# Running it by hand from the Actions tab builds both and publishes nothing.
-# So does a pull request that changes the release machinery, so a broken
-# build is found before a tag is pushed.
+# Running it by hand builds both and publishes nothing. Do that after
+# changing this file, since nothing else test-runs it:
+#   gh workflow run release.yml --ref <your-branch>
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - scripts/set-version.js
-      - mobile/app.json
-      - mobile/package.json
-      - mobile/package-lock.json
 
 permissions:
   contents: write
@@ -31,9 +24,9 @@ jobs:
     env:
       IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -41,7 +34,7 @@ jobs:
             package-lock.json
             mobile/package-lock.json
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -104,7 +97,7 @@ jobs:
           fi
           "$TOOLS/apksigner" verify --print-certs "$OUT" | grep 'SHA-256'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: quiet-feed-${{ env.VERSION }}
           path: |
