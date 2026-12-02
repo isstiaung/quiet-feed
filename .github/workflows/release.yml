@@ -2,20 +2,13 @@ name: Release
 
 # Pushing a tag like v1.2.0 builds the Chrome extension zip and a signed
 # Android APK and publishes them as a GitHub Release.
-# Running it by hand from the Actions tab builds both and publishes nothing.
-# So does a pull request that changes the release machinery, so a broken
-# build is found before a tag is pushed.
+# Running it by hand builds both and publishes nothing. Do that after
+# changing this file, since nothing else test-runs it:
+#   gh workflow run release.yml --ref <your-branch>
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
-  pull_request:
-    paths:
-      - .github/workflows/release.yml
-      - scripts/set-version.js
-      - mobile/app.json
-      - mobile/package.json
-      - mobile/package-lock.json
 
 permissions:
   contents: write

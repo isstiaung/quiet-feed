@@ -110,8 +110,10 @@ git tag v1.3.0 && git push origin v1.3.0
 ```
 
 The workflow refuses a tag that doesn't match the version in the files.
-To try the build without publishing, run the workflow by hand from the
-Actions tab. A pull request that touches the workflow does the same.
+The Android build only runs for a tag. Pull requests and merges run the
+ordinary tests and nothing else. To try the release build without
+publishing, for example after changing the workflow, run it by hand from
+the Actions tab or with `gh workflow run release.yml --ref <your-branch>`.
 
 Once per repository, the Android signing key has to be created and stored
 in the repository's secrets:
