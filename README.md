@@ -8,9 +8,14 @@ This is a do-it-yourself project. There are no store listings. Each
 [release](https://github.com/isstiaung/quiet-feed/releases) has the extension
 as a zip and the Android app as an APK, or you can build both yourself.
 
-> Not affiliated with, endorsed by, or connected to Instagram, Meta, X or
-> X Corp. Instagram is a trademark of Meta Platforms, Inc. X is a trademark
-> of X Corp. Quiet Feed uses the names only to say which sites it works with.
+> Quiet Feed is an independent personal project. It is not affiliated with,
+> endorsed by or connected to Instagram, Meta, X or X Corp. Instagram is a
+> trademark of Meta Platforms, Inc. X is a trademark of X Corp. Quiet Feed
+> uses the names only to say which sites it works with.
+>
+> It only changes what your own screen shows. It doesn't scrape, post, like,
+> follow, message or collect anything, and it never reads your password: you
+> log in on the site's own page.
 
 ## What it does
 
