@@ -2,7 +2,7 @@
   "expo": {
     "name": "Quiet Feed",
     "slug": "insta-no-distraction",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -23,7 +23,7 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "versionCode": 10200
+      "versionCode": 10201
     },
     "web": {
       "favicon": "./assets/favicon.png"
