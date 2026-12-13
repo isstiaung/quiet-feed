@@ -1,13 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- Quiet Feed: a short feed that tapers off -->
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#14B8A6"/>
-      <stop offset="1" stop-color="#0F5F59"/>
-    </linearGradient>
-  </defs>
-  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
-  <rect x="112" y="148" width="288" height="60" rx="30" fill="#FFFFFF"/>
-  <rect x="112" y="248" width="208" height="60" rx="30" fill="#FFFFFF" fill-opacity="0.78"/>
-  <rect x="112" y="348" width="128" height="60" rx="30" fill="#FFFFFF" fill-opacity="0.5"/>
+  <!-- Quiet Feed: a closed eye, resting from the feed -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="#0E2A27"/>
+  <g fill="none" stroke="#F3EAD8" stroke-linecap="round">
+    <path d="M132 204 Q256 330 380 204" stroke-width="44"/>
+    <path d="M256 268 V332 M194 244 L166 298 M318 244 L346 298" stroke-width="38"/>
+  </g>
 </svg>

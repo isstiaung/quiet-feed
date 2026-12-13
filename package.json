@@ -12,6 +12,7 @@
     "sync": "node scripts/sync-shared.js",
     "check": "node scripts/sync-shared.js --check",
     "set-version": "node scripts/set-version.js",
+    "icons": "node scripts/render-icons.js",
     "pretest": "node scripts/sync-shared.js --check && node tests/compile-mobile.js",
     "test": "node tests/engine.test.js && node tests/x.test.js && node tests/extension.test.js",
     "test:engine": "node tests/compile-mobile.js && node tests/engine.test.js",
