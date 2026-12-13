@@ -1,6 +1,6 @@
 {
   "name": "quiet-feed",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "A Chrome extension and Android/iOS app that strip reels, ads, suggestions and other distractions from Instagram.",
   "license": "MIT",
