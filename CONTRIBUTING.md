@@ -97,6 +97,18 @@ named feature.
 4. Add a mock page to `tests/` and a test file like `tests/x.test.js`.
 5. The mobile app picks the site up automatically in its site switcher.
 
+## Icons
+
+The icon is drawn in the SVG files in `chrome-extension/icons`. Every PNG,
+for the extension and the app, is rendered from them:
+
+```
+npm run icons
+```
+
+The Android icon's background colour is `adaptiveIcon.backgroundColor` in
+`mobile/app.json`; keep it the same as the SVG's background.
+
 ## Releasing
 
 A release is a git tag. Pushing it makes GitHub build the extension zip and

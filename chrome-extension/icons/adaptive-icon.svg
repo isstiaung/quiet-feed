@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <!-- Android adaptive icon foreground: transparent, inside the 66% safe zone.
        The background colour is set in mobile/app.json. -->
-  <rect x="332" y="352" width="360" height="76" rx="38" fill="#FFFFFF"/>
-  <rect x="332" y="474" width="260" height="76" rx="38" fill="#FFFFFF" fill-opacity="0.78"/>
-  <rect x="332" y="596" width="160" height="76" rx="38" fill="#FFFFFF" fill-opacity="0.5"/>
+  <g transform="translate(512 512) scale(1.7) translate(-256 -267)" fill="none" stroke="#F3EAD8" stroke-linecap="round">
+    <path d="M132 204 Q256 330 380 204" stroke-width="44"/>
+    <path d="M256 268 V332 M194 244 L166 298 M318 244 L346 298" stroke-width="38"/>
+  </g>
 </svg>
