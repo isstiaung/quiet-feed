@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import WebViewScreen from './src/screens/WebViewScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import { EnabledMap, SettingsMap } from './src/utils/filters';
@@ -61,8 +62,11 @@ export default function App() {
     );
   }
 
+  // The app draws edge to edge on a white header, so the clock and status
+  // icons need to be dark, and each screen keeps clear of the system bars.
   return (
     <SafeAreaProvider>
+      <StatusBar style="dark" />
       <View style={[styles.fill, screen !== 'webview' && styles.hidden]}>
         <WebViewScreen
           config={config}

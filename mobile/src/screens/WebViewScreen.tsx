@@ -75,7 +75,7 @@ export default function WebViewScreen({ config, active, onOpenSettings }: Props)
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.header}>
         <View style={styles.switcher} accessibilityRole="tablist">
           {SITES.map(site => {
