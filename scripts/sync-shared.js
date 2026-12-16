@@ -163,8 +163,11 @@ export const COLLECTOR_SOURCE: string = ${JSON.stringify(collectorSrc)};
 
 export const COLLECTOR_VERSION = ${JSON.stringify(collectorVersion)};
 
-/** Raw Ed25519 public key, base64. Remote site definitions must be signed with it. */
-export const DEFINITIONS_PUBLIC_KEY = ${JSON.stringify(vendor('definitions-public-key.txt').trim())};
+/**
+ * Raw Ed25519 public keys, base64: the current one, then the standby. Remote
+ * site definitions must be signed with one of them.
+ */
+export const DEFINITIONS_PUBLIC_KEYS: string[] = ${JSON.stringify([vendor('definitions-public-key.txt').trim(), vendor('definitions-public-key-next.txt').trim()])};
 
 /** The site definitions shipped with this build: the fallback, and the privacy floor. */
 export const BUNDLED_DEFINITIONS: Record<string, any> = ${JSON.stringify({ x: JSON.parse(vendor('x.site.json')), instagram: JSON.parse(vendor('instagram.site.json')) })};

@@ -63,19 +63,27 @@ export function isPlaceholderKey(key: string): boolean {
   return !key || !key.trim() || key.trim() === 'REPLACE_WITH_PUBLIC_KEY';
 }
 
-export function verifyManifestSignature(manifest: unknown, publicKeyB64: string): manifest is DefinitionsManifest {
-  if (isPlaceholderKey(publicKeyB64)) return false;
+/**
+ * True if any one of the given keys signed the manifest. A build carries the
+ * current key and a standby, so a lost key can be retired without a reinstall.
+ */
+export function verifyManifestSignature(manifest: unknown, publicKeys: string | readonly string[]): manifest is DefinitionsManifest {
+  const keys = (typeof publicKeys === 'string' ? [publicKeys] : publicKeys).filter(k => !isPlaceholderKey(k));
+  if (!keys.length) return false;
   const m = manifest as DefinitionsManifest;
   if (!m || !Array.isArray(m.sites) || typeof m.signature !== 'string') return false;
   if (!m.sites.every(isManifestEntry)) return false;
-  try {
-    const key = base64Decode(publicKeyB64);
-    const signature = base64Decode(m.signature);
-    if (!key || key.length !== 32 || !signature || signature.length !== 64) return false;
-    return ed25519Verify(signature, utf8Encode(canonicalJson(m.sites)), key);
-  } catch {
-    return false;
-  }
+  const signature = base64Decode(m.signature);
+  if (!signature || signature.length !== 64) return false;
+  const message = utf8Encode(canonicalJson(m.sites));
+  return keys.some(text => {
+    try {
+      const key = base64Decode(text);
+      return !!key && key.length === 32 && ed25519Verify(signature, message, key);
+    } catch {
+      return false;
+    }
+  });
 }
 
 function isManifestEntry(e: unknown): e is ManifestEntry {
@@ -122,7 +130,8 @@ export function looksLikeDefinition(value: unknown): value is SiteDefinitionLike
 
 export interface VerifyOptions {
   manifest: unknown;
-  publicKey: string;
+  /** One key, or the current and standby keys. */
+  publicKey: string | readonly string[];
   /** Returns the exact bytes of `/definitions/<id>.json`. */
   fetchFile: (id: string) => Promise<Uint8Array>;
   /** Version already in use for each site (last accepted, or shipped). */

@@ -9,7 +9,8 @@
  * mobile/src/generated/rotReport.ts.
  *
  * Copied: the collector script, the two bundled site definitions, and the
- * public key that remote definitions must be signed with. Read the diff
+ * two public keys remote definitions may be signed with (the current one and
+ * a standby, so a lost key can be retired without everyone reinstalling). Read the diff
  * before committing: this is code that runs inside the sites' pages.
  */
 'use strict';
@@ -30,6 +31,7 @@ const files = {
   'sites/x/site.json': 'x.site.json',
   'sites/instagram/site.json': 'instagram.site.json',
   'sites/definitions-public-key.txt': 'definitions-public-key.txt',
+  'sites/definitions-public-key-next.txt': 'definitions-public-key-next.txt',
 };
 
 fs.mkdirSync(to, { recursive: true });
@@ -40,10 +42,12 @@ for (const [src, dest] of Object.entries(files)) {
   sums[dest] = crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
-const key = fs.readFileSync(path.join(to, 'definitions-public-key.txt'), 'utf8').trim();
-if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) {
-  console.error('definitions-public-key.txt is not a base64 Ed25519 public key. Nothing else was checked.');
-  process.exit(1);
+for (const name of ['definitions-public-key.txt', 'definitions-public-key-next.txt']) {
+  const key = fs.readFileSync(path.join(to, name), 'utf8').trim();
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(key)) {
+    console.error(name + ' is not a base64 Ed25519 public key. Nothing else was checked.');
+    process.exit(1);
+  }
 }
 
 let commit = 'unknown';

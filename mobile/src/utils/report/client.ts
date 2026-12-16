@@ -48,13 +48,14 @@ export type PairResult =
   | { ok: true; token: string; deviceName: string }
   | { ok: false; reason: 'bad_code' | 'too_many' | 'unreachable' | 'unexpected' };
 
-export async function pair(fetch: Fetch, server: string, code: string): Promise<PairResult> {
+export async function pair(fetch: Fetch, server: string, code: string, deviceName?: string): Promise<PairResult> {
+  const name = (deviceName || '').replace(/[^\x20-\x7e]/g, '').trim().slice(0, 60);
   let response: HttpResponse;
   try {
     response = await fetch(server + '/pair', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify(name ? { code, device_name: name } : { code }),
     });
   } catch {
     return { ok: false, reason: 'unreachable' };
