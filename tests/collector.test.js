@@ -1,0 +1,185 @@
+/**
+ * Rot Report's real collector, started the way the app starts it, running
+ * beside Quiet Feed's filters on the mock pages in Chromium and WebKit.
+ * Checks what reaches the app, and that the page gets no token.
+ */
+const path = require('path');
+process.env.NODE_PATH = path.resolve(__dirname, '../mobile/node_modules');
+require('module').Module._initPaths();
+
+const { chromium, webkit } = require('playwright');
+const { IG, IG_URL, X, X_URL, serveFixture, serveXFixture, createReporter, gotoSafe } = require('./helpers');
+const { buildInjectScript } = require('./.compiled/utils/filterBridge.js');
+const bridge = require('./.compiled/utils/report/collectorBridge.js');
+const rot = require('./.compiled/generated/rotReport.js');
+const mobile = require('./.compiled/utils/filters.js');
+
+const report = createReporter();
+const check = report.check;
+
+const DEVICE = '01JF0000000000000000000000';
+const CONFIG = { deviceId: DEVICE, settings: {}, definitions: Object.values(rot.BUNDLED_DEFINITIONS) };
+// Stands in for the WebView's message channel.
+const CHANNEL = `window.__sent = []; window.ReactNativeWebView = { postMessage: function (m) { window.__sent.push(JSON.parse(m)); } };`;
+
+async function open(browser, site, { paged = false, collect = true } = {}) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.route(site === 'x' ? X_URL : IG_URL, site === 'x' ? serveXFixture : serveFixture);
+  const enabled = mobile.withDefaults(paged ? { xPagedFeed: true, pagedFeed: true } : {});
+  await context.addInitScript(CHANNEL);
+  await context.addInitScript(buildInjectScript(enabled, mobile.withSettingDefaults({})));
+  if (collect) await context.addInitScript(bridge.buildCollectorScript(CONFIG, true));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  return { context, page, errors };
+}
+const records = async page => {
+  await page.evaluate(bridge.buildCollectorFlushScript());
+  return (await page.evaluate(() => window.__sent)).filter(m => m.kind === 'record').map(m => m.record);
+};
+const latest = (list, type) => {
+  const byId = new Map();
+  for (const r of list) if (r.type === type) byId.set(r.id, r);
+  return Array.from(byId.values());
+};
+
+async function suiteX(browser, tag) {
+  const S = `${tag} collector on X`;
+  const { context, page, errors } = await open(browser, 'x');
+  await gotoSafe(page, `${X}/home`);
+  await page.waitForTimeout(1500);
+  const started = await page.evaluate(() => { const d = window.__QF_RR.debug(); return { visit: !!d.visit, adapter: d.adapter }; });
+  check(S, 'the collector is running before anything asks it to flush', started.visit && started.adapter === 'x', JSON.stringify(started));
+  const all = await records(page);
+  const sent = await page.evaluate(() => window.__sent);
+  check(S, 'every message is a record or a refusal notice', sent.length > 0 && sent.every(m => m.rr === 1 && (m.kind === 'record' || m.kind === 'rejected')), JSON.stringify(sent.slice(0, 2)));
+  check(S, 'the shipped definitions pass the collector\'s own checks', !sent.some(m => m.kind === 'rejected'), JSON.stringify(sent.filter(m => m.kind === 'rejected')));
+  const visits = latest(all, 'visit');
+  const v = visits[visits.length - 1];
+  check(S, 'a visit is reported for this device and app', !!v && v.device_id === DEVICE && v.source === 'quietfeed-android' && v.domain === 'x.com', JSON.stringify(v));
+  check(S, 'the collector is the version this build says it ships', !!v && v.collector_version === rot.COLLECTOR_VERSION, v && v.collector_version);
+  check(S, 'the address is reported without its query', !!v && v.url === 'https://x.com/home', v && v.url);
+  check(S, 'the visit knows Quiet Feed was filtering', !!v && v.blocker_active === true, JSON.stringify(v));
+
+  const items = latest(all, 'item');
+  const ads = items.filter(i => i.blocked_by === 'xAds');
+  check(S, 'hidden ads are reported as blocked, by filter and kind', ads.length === 2 && ads.every(i => i.kind === 'ad' && !i.text && i.dwell_ms === 0) && ads.map(i => i.platform_item_id).sort().join() === '201,202', JSON.stringify(items));
+  const wtf = items.filter(i => i.blocked_by === 'xWhoToFollow');
+  check(S, 'a hidden account suggestion is reported as one', wtf.length >= 1 && wtf.every(i => i.kind === 'suggested_account' && !i.text), JSON.stringify(items));
+  const seen = items.filter(i => !i.blocked_by);
+  check(S, 'posts left on screen are reported as posts', seen.length === 2 && seen.every(i => i.platform === 'x' && i.kind === 'post') && seen.map(i => i.platform_item_id).sort().join() === '1,102', JSON.stringify(seen));
+  check(S, 'no post is both seen and blocked', new Set(items.map(i => i.platform_item_id)).size === items.length, JSON.stringify(items.map(i => i.platform_item_id)));
+
+  const leak = await page.evaluate(() => ({
+    global: typeof window.RotReportCollector,
+    handleListed: Object.keys(window).includes('__QF_RR'),
+    handle: typeof window.__QF_RR,
+  }));
+  check(S, 'the collector is not left as a page global', leak.global === 'undefined' && !leak.handleListed && leak.handle === 'object', JSON.stringify(leak));
+
+  // The WebView runs the script again after load.
+  const before = (await page.evaluate(() => window.__sent)).length;
+  await page.evaluate(bridge.buildCollectorScript(CONFIG, true));
+  await page.waitForTimeout(300);
+  const after = latest(await records(page), 'visit');
+  check(S, 'running the script twice starts one collector', after.length === visits.length, `${visits.length} -> ${after.length} (${before})`);
+
+  // Private pages.
+  await page.evaluate(() => { history.pushState({}, '', '/messages'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(800);
+  const mark = (await page.evaluate(() => window.__sent)).length;
+  await page.waitForTimeout(500);
+  const priv = (await records(page)).slice(0).filter(r => /messages/.test(r.url || ''));
+  check(S, 'nothing is reported from messages', priv.length === 0, JSON.stringify(priv));
+
+  await page.evaluate(bridge.buildCollectorStopScript());
+  const stopped = await page.evaluate(() => typeof window.__QF_RR);
+  const n = (await page.evaluate(() => window.__sent)).length;
+  await page.evaluate(() => { history.pushState({}, '', '/home'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(800);
+  check(S, 'stopping the collector ends reporting on an open page', stopped === 'undefined' && (await page.evaluate(() => window.__sent)).length === n, `${stopped} ${n} ${mark}`);
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+async function suitePaged(browser, tag) {
+  const S = `${tag} collector with One at a Time`;
+  const { context, page, errors } = await open(browser, 'x', { paged: true });
+  await gotoSafe(page, `${X}/home`);
+  await page.waitForTimeout(1200);
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForTimeout(1200);
+  const all = await records(page);
+  const v = latest(all, 'visit').pop();
+  check(S, 'the visit is reported as paged', !!v && v.feed_mode === 'paged', JSON.stringify(v));
+  const skipped = latest(all, 'item').filter(i => i.action === 'skip');
+  check(S, 'a skipped post is reported as skipped', skipped.length === 1, JSON.stringify(latest(all, 'item').map(i => [i.platform_item_id, i.action])));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+async function suiteInstagram(browser, tag) {
+  const S = `${tag} collector on Instagram`;
+  const { context, page, errors } = await open(browser, 'instagram');
+  await gotoSafe(page, `${IG}/`);
+  await page.waitForTimeout(1500);
+  const all = await records(page);
+  const v = latest(all, 'visit').pop();
+  check(S, 'a visit is reported', !!v && v.domain === 'instagram.com' && v.source === 'quietfeed-android', JSON.stringify(v));
+  check(S, 'a page Quiet Feed redirected to says so', !!v && v.arrival === 'redirect_blocked', v && v.arrival);
+  await page.evaluate(() => { history.pushState({}, '', '/direct/inbox/'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(800);
+  const priv = (await records(page)).filter(r => /direct/.test(r.url || ''));
+  check(S, 'nothing is reported from messages', priv.length === 0, JSON.stringify(priv));
+  await page.evaluate(() => { history.pushState({}, '', '/accounts/login/'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(800);
+  const login = (await records(page)).filter(r => /login/.test(r.url || ''));
+  check(S, 'nothing is reported from the login page', login.length === 0, JSON.stringify(login));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+async function suiteOff(browser, tag) {
+  const S = `${tag} reporting off`;
+  const { context, page } = await open(browser, 'x', { collect: false });
+  await gotoSafe(page, `${X}/home`);
+  await page.waitForTimeout(800);
+  const state = await page.evaluate(() => ({ sent: window.__sent.length, handle: typeof window.__QF_RR, hidden: document.querySelectorAll('[data-ind-hidden]').length }));
+  check(S, 'with reporting off the page gets no collector and sends nothing', state.sent === 0 && state.handle === 'undefined' && state.hidden > 0, JSON.stringify(state));
+  await context.close();
+}
+
+function unitScripts() {
+  const S = 'collector scripts';
+  const script = bridge.buildCollectorScript({ deviceId: DEVICE, settings: { caps: { title: 10 } }, definitions: [{ id: 'x', note: 'a b</script>' }] }, false);
+  check(S, 'the script holds no token or server address', !/idt_|Bearer|https:\/\/rot/i.test(script.replace(rot.COLLECTOR_SOURCE, '')), '');
+  check(S, 'the collector itself makes no network calls', !/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource/.test(rot.COLLECTOR_SOURCE), (rot.COLLECTOR_SOURCE.match(/\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource/) || [''])[0]);
+  check(S, 'the collector touches no cookies or storage', !/document\.cookie|localStorage|sessionStorage|indexedDB/.test(rot.COLLECTOR_SOURCE), (rot.COLLECTOR_SOURCE.match(/document\.cookie|localStorage|sessionStorage|indexedDB/) || [''])[0]);
+  check(S, 'a line separator in a definition can\'t break the script', !script.includes(' '), '');
+  let parses = true;
+  try { new Function(script); } catch (e) { parses = false; }
+  check(S, 'the script parses', parses, '');
+  for (const [name, text] of [['focus', bridge.buildCollectorFocusScript(false)], ['flush', bridge.buildCollectorFlushScript()], ['update', bridge.buildCollectorUpdateScript(CONFIG)], ['stop', bridge.buildCollectorStopScript()]]) {
+    let ok = true;
+    try { new Function(text)(); } catch (e) { ok = false; }
+    check(S, `the ${name} call does nothing where no collector runs`, ok, text);
+  }
+}
+
+(async () => {
+  unitScripts();
+  for (const [tag, type] of [['chromium', chromium], ['webkit', webkit]]) {
+    const browser = await type.launch();
+    try {
+      await suiteX(browser, tag);
+      await suitePaged(browser, tag);
+      await suiteInstagram(browser, tag);
+      await suiteOff(browser, tag);
+    } catch (e) {
+      check(tag, 'suite crashed', false, e.stack);
+    }
+    await browser.close();
+  }
+  report.finish('collector');
+})();

@@ -37,5 +37,10 @@ npm run set-version 1.3.0         # the only way to change the version
   change `key` in `chrome-extension/manifest.json`, and never handle the
   Android signing key or its password: the user runs
   `scripts/setup-android-signing.sh` themselves.
+- Reporting to Rot Report (Android, off by default) must keep its three
+  promises, listed in CONTRIBUTING.md: no token in the page, nothing collected
+  or sent while off, only signed site definitions. `mobile/vendor/rot-report/`
+  is copied from another project by `scripts/update-rot-report.js`; never
+  edit it by hand.
 - The mobile app can't be run here. Keep logic in `mobile/src/utils/`, which
   `tests/compile-mobile.js` compiles so the tests can cover it.

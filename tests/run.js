@@ -11,6 +11,8 @@ const only = process.argv[2];
 const suites = [
   ['registry', 'tests/registry.test.js'],
   ['engine', 'tests/engine.test.js'],
+  ['reporting', 'tests/report.test.js'],
+  ['collector', 'tests/collector.test.js'],
   ...siteIds().map(id => [id, `sites/${id}/site.test.js`]).filter(([, file]) => fs.existsSync(path.join(ROOT, file))),
   ['extension', 'tests/extension.test.js'],
 ].filter(([name]) => !only || name === only);
