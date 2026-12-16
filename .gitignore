@@ -33,6 +33,8 @@ Thumbs.db
 *.aab
 *.ipa
 *.jks
+*.keystore
+*.p12
 
 # Tests
 tests/.compiled/
