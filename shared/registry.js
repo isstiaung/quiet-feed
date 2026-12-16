@@ -29,6 +29,8 @@
  *   blockedMessage   Toast shown when a blocked page or link is stopped.
  *   features         Named behaviours implemented in injector.js.
  *   setting          One numeric option shown under the toggle.
+ *   paged            { item, path? } for a "one at a time" filter: the selector
+ *                    for one feed item, and the paths the mode applies on.
  *
  * Rules in js.selectors and js.textMatchers may also take `path`, a RegExp
  * the page's pathname must match for the rule to act. Their `action` is one

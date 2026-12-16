@@ -19,7 +19,8 @@ as a zip and the Android app as an APK, or you can build both yourself.
 
 ## What it does
 
-Every filter can be switched on or off. All of them start on.
+Every filter can be switched on or off. All of them start on, except One at a
+Time.
 
 ### Instagram
 
@@ -39,6 +40,7 @@ Every filter can be switched on or off. All of them start on.
 | Notification Badges | Hides red dots, unread counts and the count in the tab title. |
 | Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | Shows a stop screen after your chosen minutes per day. Messages stay open, and you can take 5 more minutes. |
+| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post, with a Skip button. |
 
 ### X
 

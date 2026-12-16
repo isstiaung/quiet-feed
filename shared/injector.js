@@ -22,6 +22,7 @@
  *   limit      off | exempt | counting | paused (tab hidden or covered) | reached
  *   redirects  per automatic redirect: on | tripped (loop guard) | unavailable
  *   redirectedFrom  the path (or 'tab:<name>') the engine moved you from, or null
+ *   feedMode   normal | paged (one item per screen)
  *   layout     narrow | wide
  *
  * Every element the engine hides carries data-ind-hidden="<filter id>", which
@@ -38,6 +39,8 @@
   const TEXT_ATTR = 'data-ind-text';
   const UI_ATTR = 'data-ind-ui';
   const FROM_ATTR = 'data-ind-redirected-from';
+  const MODE_ATTR = 'data-ind-feed-mode';
+  const ACTION_ATTR = 'data-ind-action';
   const NARROW_QUERY = '(max-width: 767px)';
   const FOLLOWING_URL = '/?variant=following';
   const GESTURE_WINDOW_MS = 3000;
@@ -88,6 +91,7 @@
   const memoryStore = {};
 
   let toastEl = null;
+  let skipEl = null;
   let toastTimer = null;
   let limitEl = null;
   let limitShown = false;
@@ -165,6 +169,7 @@
       blockRules: [],
       features: new Set(),
       hasMediaCss: false,
+      paged: null,
     };
   }
 
@@ -193,6 +198,7 @@
         next.blockRules.push({ filter, rule });
       }
       for (const name of filter.features || []) next.features.add(name);
+      if (filter.paged) next.paged = filter.paged;
     }
     return next;
   }
@@ -217,10 +223,90 @@
   // ── CSS injection ──
 
   function buildCSS() {
-    return plan.css.map(({ selector, media }) => {
+    const rules = plan.css.map(({ selector, media }) => {
       const rule = selector + ' { display: none !important; }';
       return media ? '@media ' + media + ' { ' + rule + ' }' : rule;
-    }).join('\n');
+    });
+    if (plan.paged) rules.push(pagedCSS());
+    return rules.join('\n');
+  }
+
+  // ── One item at a time ──
+  //
+  // A site's `paged` filter names what one feed item is. While it is on, and
+  // only on the paths it names, each item takes a full screen and scrolling
+  // stops at every one. Nothing is moved or rebuilt: the site still loads and
+  // lays out its own feed. The page says so with
+  // <html data-ind-feed-mode="paged">, and an item you act on gets
+  // data-ind-action="skip" or "open".
+
+  function pagedCSS() {
+    const on = 'html[' + MODE_ATTR + '="paged"]';
+    return on + ' { scroll-snap-type: y mandatory !important; }\n' +
+      on + ' ' + plan.paged.item + ':not([' + HIDDEN_ATTR + ']) { scroll-snap-align: start !important; ' +
+      'scroll-snap-stop: always !important; min-height: 100vh !important; min-height: 100dvh !important; ' +
+      'box-sizing: border-box !important; }';
+  }
+
+  function pagedOn() {
+    return !!(plan.paged && pageState === 'allowed' &&
+      (!plan.paged.path || plan.paged.path.test(location.pathname)));
+  }
+
+  function pagedItems() {
+    return Array.prototype.slice.call(safe(() => document.querySelectorAll(plan.paged.item)) || [])
+      .filter(el => el.getClientRects().length > 0);
+  }
+
+  // The item you are looking at: the first one that still covers the middle
+  // of the screen.
+  function currentItem(items) {
+    const middle = root.innerHeight / 2;
+    return items.find(el => el.getBoundingClientRect().bottom > middle) || null;
+  }
+
+  function skipItem() {
+    if (!pagedOn()) return;
+    const items = pagedItems();
+    const current = currentItem(items);
+    if (!current) return;
+    current.setAttribute(ACTION_ATTR, 'skip');
+    const next = items[items.indexOf(current) + 1];
+    // Past the last loaded item, scroll on so the site loads more.
+    if (next) next.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    else root.scrollBy({ top: root.innerHeight, behavior: 'smooth' });
+  }
+
+  function updateFeedMode() {
+    const on = pagedOn();
+    safe(() => {
+      const html = document.documentElement;
+      if (!html) return;
+      if (on) html.setAttribute(MODE_ATTR, 'paged');
+      else html.removeAttribute(MODE_ATTR);
+      if (on && (!skipEl || !skipEl.isConnected)) {
+        skipEl = makeEl('button', {
+          position: 'fixed',
+          right: '16px',
+          bottom: '88px',
+          zIndex: '2147483646',
+          padding: '10px 18px',
+          border: '0',
+          borderRadius: '999px',
+          background: 'rgba(38, 38, 38, 0.94)',
+          color: '#ffffff',
+          font: '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
+          cursor: 'pointer',
+        }, 'Skip');
+        skipEl.type = 'button';
+        skipEl.setAttribute(UI_ATTR, 'skip');
+        skipEl.setAttribute('aria-label', 'Skip this post');
+        skipEl.addEventListener('click', e => { e.stopPropagation(); skipItem(); });
+        html.appendChild(skipEl);
+      }
+      if (!on && skipEl) { skipEl.remove(); skipEl = null; }
+    });
   }
 
   function injectCSS() {
@@ -968,7 +1054,8 @@
     lastHref = location.href;
     tabClicksThisPage = 0;
     applyRedirectMark();
-    if (guardUrl()) return;
+    if (guardUrl()) { updateFeedMode(); return; }
+    updateFeedMode();
     requestFullPass();
     updateLimitOverlay();
   }
@@ -986,6 +1073,10 @@
     const target = e.target;
     const link = target && target.closest ? target.closest('a[href]') : null;
     if (!link) return;
+    if (e.isTrusted && pagedOn()) {
+      const item = link.closest(plan.paged.item);
+      if (item) item.setAttribute(ACTION_ATTR, 'open');
+    }
     const url = safe(() => new URL(link.getAttribute('href'), location.href));
     if (!url || url.origin !== location.origin) return;
 
@@ -1275,6 +1366,7 @@
       limit,
       redirects,
       redirectedFrom,
+      feedMode: filters.length && pagedOn() ? 'paged' : 'normal',
       hiddenTotal,
       filters: filterStates,
     };
@@ -1339,7 +1431,11 @@
   function start() {
     if (started || !document.body) return;
     started = true;
+    // An engine started before the page had an <html> element couldn't add
+    // its stylesheet then.
+    if (!styleEl || !styleEl.isConnected) injectCSS();
     paintRedirectMark();
+    updateFeedMode();
     lastNarrow = isNarrow();
     lastTickAt = Date.now();
 
@@ -1404,7 +1500,8 @@
     refresh();
     if (featureOn('pauseAutoplay') && !autoplayWasBlocked) pauseAllMedia();
     lastHref = location.href;
-    if (guardUrl()) return;
+    if (guardUrl()) { updateFeedMode(); return; }
+    updateFeedMode();
     updateLimitOverlay();
   }
 
@@ -1420,6 +1517,9 @@
     hideLimit();
     setShield(false);
     markRedirectedFrom(null);
+    plan = emptyPlan();
+    updateFeedMode();
+    safe(() => document.querySelectorAll('[' + ACTION_ATTR + ']').forEach(el => el.removeAttribute(ACTION_ATTR)));
     if (toastEl) toastEl.remove();
     observer = null;
     headObserver = null;
