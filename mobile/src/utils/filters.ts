@@ -54,10 +54,11 @@ function siteById(siteId: string): Site {
  */
 export function startUrl(siteId: string, enabledMap: EnabledMap): string {
   const site = siteById(siteId);
-  const following = filtersForSite(siteId).some(
-    f => enabledMap[f.id] && f.features?.includes('followingFeed'),
+  const feed = site.preferredFeed;
+  const preferred = !!feed && filtersForSite(siteId).some(
+    f => enabledMap[f.id] && f.features?.includes(feed.feature),
   );
-  return site.origin + (following ? '/?variant=following' : site.homePath);
+  return site.origin + (preferred && feed ? feed.url : site.homePath);
 }
 
 // Rules with a phone-layout redirect are left to the injected engine, which

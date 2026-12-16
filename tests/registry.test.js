@@ -19,9 +19,12 @@ const order = shared.FILTERS.map(f => f.site);
 check('filters stay grouped by site, in site order', order.join(',') === order.slice().sort((a, b) => ids.indexOf(a) - ids.indexOf(b)).join(','), order.join(','));
 check('a site file does not repeat its own id on filters', ids.every(id => !/^\s+site: '/m.test(fs.readFileSync(path.join(bundle.ROOT, 'sites', id, 'site.js'), 'utf8'))), '');
 check('X adds its hideCell action from hooks.js', typeof shared.SITES.find(s => s.id === 'x').actions.hideCell === 'function', '');
-check('a site without hooks has no extra actions', Object.keys(shared.SITES.find(s => s.id === 'instagram').actions).length === 0, '');
+check('Instagram adds its two actions from hooks.js', Object.keys(shared.SITES.find(s => s.id === 'instagram').actions).sort().join(',') === 'hideNotesRow,hideSuggestionBlock', '');
 check('the registry names no site', !/instagram|twitter|x\.com/i.test(fs.readFileSync(path.join(bundle.ROOT, 'shared/registry.js'), 'utf8')), '');
 check('the engine has no X-only action left', !/cellInnerDiv/.test(bundle.injectorSource()), '');
+const engineCode = bundle.injectorSource().split('\n').filter(line => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');
+check('the engine has no Instagram-only code left', !/variant=|'instagram'|followingFeed|direct\/t\/|Suggested/.test(engineCode), (engineCode.match(/.*(variant=|'instagram'|followingFeed|direct\/t\/|Suggested).*/) || [''])[0]);
+check('each site has its own test file', ids.every(id => fs.existsSync(path.join(bundle.ROOT, 'sites', id, 'site.test.js'))), '');
 
 // A new folder is enough: join a made-up third site and see it arrive.
 const extra = `
@@ -44,6 +47,10 @@ check('its filters lead the list and carry its id', three.FILTERS[0].id === 'exA
 check('siteForHost finds it', (three.siteForHost('www.example.test') || {}).id === 'example', '');
 check('its defaults resolve like any other site', three.resolveEnabled({}).exAds === true, '');
 check('its hook action is attached', typeof three.SITES[0].actions.hideRow === 'function', '');
+const bare = { exports: {} };
+new Function('module', 'exports', bundle.filtersSource() + `
+(function (root) { root.__QUIET_FEED.defineSite({ id: 'bare', label: 'Bare', origin: 'https://bare.test', hosts: /bare\\.test$/, matches: ['*://bare.test/*'], homePath: '/', messagesPath: '/m', limitExempt: /^\\/m/, filters: [] }); })(globalThis);`)(bare, bare.exports);
+check('a site with no hooks file has no extra actions', Object.keys(bare.exports.SITES.find(s => s.id === 'bare').actions).length === 0, '');
 check('hooks for an unknown site are refused', globalThis.__HOOK_THREW === true, '');
 
 // The extension runs on exactly the pages the sites ask for.

@@ -15,6 +15,11 @@
  *   homePath      where "home" is, used when leaving a blocked page
  *   messagesPath  where the time-limit screen's "Open messages" goes
  *   limitExempt   paths that never count toward the daily limit
+ *   preferredFeed optional. A version of the home feed to open instead of
+ *                 the default, while the filter with `feature` is on:
+ *                 { feature, path, url, chosen, active }. `chosen` matches a
+ *                 query string in which some version was picked; `active`
+ *                 matches the preferred one.
  *   filters       the filters below
  *
  * Fields on each filter:

@@ -45,7 +45,7 @@
       heading.textContent = site.label;
       group.appendChild(heading);
       for (const filter of FILTERS) {
-        if ((filter.site || 'instagram') === site.id) renderFilter(filter, group);
+        if (filter.site === site.id) renderFilter(filter, group);
       }
       listEl.appendChild(group);
     }
