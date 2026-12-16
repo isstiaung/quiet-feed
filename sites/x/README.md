@@ -11,6 +11,8 @@ daily limit.
   timeline.
 - **Tests:** `site.test.js`, against `fixtures/mock.html`, in Chromium and
   WebKit.
-- **One at a Time** is not offered here yet. X positions its timeline cells
-  itself as you scroll, so stretching them with CSS needs trying on the live
-  site first.
+- **One at a Time** (off by default) has never run on the live site, and is
+  the least certain rule here. X positions its timeline cells itself as you
+  scroll; the mode stretches each cell that holds a post to a full screen and
+  relies on X measuring the cell again. If the timeline overlaps or jumps,
+  that assumption is wrong.

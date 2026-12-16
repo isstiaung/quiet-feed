@@ -126,6 +126,52 @@ async function suiteX(browser, tag) {
 
 // A site that redraws its tabs back to "For you" after every click must not
 // trigger endless clicking.
+// One at a Time: off by default, a full screen per post when on.
+async function suitePaged(browser, tag) {
+  const S = `${tag} x paged`;
+  const { context, page, errors } = await newPage(browser);
+  await gotoSafe(page, `${X}/home`);
+  const mode = () => page.evaluate(() => ({
+    attr: document.documentElement.getAttribute('data-ind-feed-mode'),
+    snap: window.__INSTA_INJECTOR.inspect().feedMode,
+    button: !!document.querySelector('[data-ind-ui="skip"]'),
+  }));
+  let m = await mode();
+  check(S, 'off unless switched on', m.attr === null && m.snap === 'normal' && !m.button, JSON.stringify(m));
+
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: true }, {}));
+  m = await mode();
+  check(S, 'home timeline is marked paged', m.attr === 'paged' && m.snap === 'paged' && m.button, JSON.stringify(m));
+  const layout = await page.evaluate(() => {
+    const cells = Array.from(document.querySelectorAll('[data-testid="cellInnerDiv"]')).filter(c => c.getClientRects().length);
+    return {
+      snap: getComputedStyle(document.documentElement).scrollSnapType,
+      posts: cells.filter(c => c.querySelector('article')).map(c => ({ id: c.id, h: Math.round(c.getBoundingClientRect().height) })),
+      viewport: window.innerHeight,
+    };
+  });
+  check(S, 'the page snaps from post to post', /y mandatory/.test(layout.snap), layout.snap);
+  check(S, 'each post fills the screen', layout.posts.length === 2 && layout.posts.every(p => p.h >= layout.viewport), JSON.stringify(layout));
+  check(S, 'hidden ads take no screen', !layout.posts.some(p => /ad/.test(p.id)), JSON.stringify(layout.posts));
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForFunction(() => Math.abs(document.getElementById('cell-normal-2').getBoundingClientRect().top) < 3, null, { timeout: 4000 }).catch(() => {});
+  const skipped = await page.evaluate(() => ({
+    first: document.getElementById('cell-normal').getAttribute('data-ind-action'),
+    second: document.getElementById('cell-normal-2').getAttribute('data-ind-action'),
+    top: Math.round(document.getElementById('cell-normal-2').getBoundingClientRect().top),
+  }));
+  check(S, 'Skip marks the post and moves to the next one', skipped.first === 'skip' && skipped.second === null && Math.abs(skipped.top) < 3, JSON.stringify(skipped));
+
+  await gotoSafe(page, `${X}/friend`);
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: true }, {}));
+  m = await mode();
+  check(S, 'only the home timeline is paged', m.attr === null && m.snap === 'normal' && !m.button, JSON.stringify(m));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 async function suiteTabLoop(browser, tag) {
   const S = `${tag} x tab loop`;
   const { context, page, errors } = await newPage(browser, { before: ['window.__resetTabsOnClick = true;'] });
@@ -142,6 +188,7 @@ async function suiteTabLoop(browser, tag) {
     const browser = await type.launch();
     try {
       await suiteX(browser, tag);
+      await suitePaged(browser, tag);
       await suiteTabLoop(browser, tag);
     } catch (e) {
       check(tag, 'suite crashed', false, e.stack);
