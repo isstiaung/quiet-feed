@@ -31,6 +31,8 @@
  *   blockedMessage   Toast shown when a blocked page or link is stopped.
  *   features         Named behaviours implemented in injector.js.
  *   setting          One numeric option shown under the toggle.
+ *   paged            { item, path? } for a "one at a time" filter: the selector
+ *                    for one feed item, and the paths the mode applies on.
  *
  * Rules in js.selectors and js.textMatchers may also take `path`, a RegExp
  * the page's pathname must match for the rule to act. Their `action` is one
@@ -383,6 +385,14 @@
         choices: [10, 15, 20, 30, 45, 60, 90],
         default: 30,
       },
+    },
+    {
+      id: 'pagedFeed',
+      label: 'One at a Time',
+      description: 'Show one post per screen on your feed, with a Skip button',
+      defaultEnabled: false,
+      // A post in the feed. Only on the home feed, not on profiles or posts.
+      paged: { item: 'main article', path: /^\/$/ },
     },
 
     ],

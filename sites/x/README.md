@@ -11,3 +11,6 @@ daily limit.
   timeline.
 - **Tests:** `site.test.js`, against `fixtures/mock.html`, in Chromium and
   WebKit.
+- **One at a Time** is not offered here yet. X positions its timeline cells
+  itself as you scroll, so stretching them with CSS needs trying on the live
+  site first.

@@ -254,6 +254,88 @@ async function suiteDesktop(browser, tag) {
   await context.close();
 }
 
+// One item at a time: off by default, a full screen per post when on.
+async function suitePaged(browser, tag) {
+  const S = `${tag} paged`;
+  const boot = on => engineSource() + `\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, ${JSON.stringify(on ? { pagedFeed: true } : {})}, {});`;
+  const mode = page => page.evaluate(() => ({
+    attr: document.documentElement.getAttribute('data-ind-feed-mode'),
+    snap: window.__INSTA_INJECTOR.inspect().feedMode,
+    button: !!document.querySelector('[data-ind-ui="skip"]'),
+  }));
+
+  let { context, page } = await newPage(browser, { initScripts: [boot(false)] });
+  await gotoSafe(page, `${IG}/`);
+  let m = await mode(page);
+  check(S, 'off unless switched on', m.attr === null && m.snap === 'normal' && !m.button, JSON.stringify(m));
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ pagedFeed: true }, {}));
+  m = await mode(page);
+  check(S, 'switching it on takes effect without a reload', m.attr === 'paged' && m.snap === 'paged' && m.button, JSON.stringify(m));
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ pagedFeed: false }, {}));
+  m = await mode(page);
+  check(S, 'switching it off puts the feed back', m.attr === null && m.snap === 'normal' && !m.button, JSON.stringify(m));
+  await context.close();
+
+  ({ context, page } = await newPage(browser, { initScripts: [boot(true)] }));
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await gotoSafe(page, `${IG}/`);
+  m = await mode(page);
+  check(S, 'feed is marked paged', m.attr === 'paged' && m.snap === 'paged' && m.button, JSON.stringify(m));
+  check(S, 'the stylesheet is added even when the engine starts before <html> exists', await page.evaluate(() => !!document.getElementById('quiet-feed-styles')), '');
+  const layout = await page.evaluate(() => {
+    const visible = Array.from(document.querySelectorAll('main article')).filter(a => a.getClientRects().length);
+    return {
+      snap: getComputedStyle(document.documentElement).scrollSnapType,
+      align: getComputedStyle(visible[0]).scrollSnapAlign,
+      heights: visible.map(a => Math.round(a.getBoundingClientRect().height)),
+      viewport: window.innerHeight,
+      ids: visible.map(a => a.id),
+    };
+  });
+  check(S, 'the page snaps from post to post', /y mandatory/.test(layout.snap) && /start/.test(layout.align), JSON.stringify(layout));
+  check(S, 'each post fills the screen', layout.heights.length > 1 && layout.heights.every(h => h >= layout.viewport), JSON.stringify(layout));
+  check(S, 'hidden posts take no screen', !layout.ids.includes('post-sponsored') && !layout.ids.includes('post-reel'), layout.ids.join(','));
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForFunction(id => { const el = document.getElementById(id); return el && Math.abs(el.getBoundingClientRect().top) < 3; }, layout.ids[1], { timeout: 4000 }).catch(() => {});
+  const skipped = await page.evaluate(ids => ({
+    first: document.getElementById(ids[0]).getAttribute('data-ind-action'),
+    second: document.getElementById(ids[1]).getAttribute('data-ind-action'),
+    top: Math.round(document.getElementById(ids[1]).getBoundingClientRect().top),
+  }), layout.ids);
+  check(S, 'Skip marks the post and moves to the next one', skipped.first === 'skip' && skipped.second === null && Math.abs(skipped.top) < 3, JSON.stringify(skipped));
+
+  await page.evaluate(id => {
+    const a = document.createElement('a'); a.href = '/p/abc/'; a.id = 'paged-link'; a.textContent = 'open';
+    // The engine marks the post before the page's own router sees the click.
+    // Read the mark right then, and stay on the page.
+    a.addEventListener('click', e => {
+      window.__openedMark = a.closest('article').getAttribute('data-ind-action');
+      e.preventDefault(); e.stopPropagation();
+    });
+    document.getElementById(id).appendChild(a);
+  }, layout.ids[1]);
+  await page.click('#paged-link');
+  check(S, 'following a link in a post marks it opened', await page.evaluate(() => window.__openedMark) === 'open', '');
+
+  await gotoSafe(page, `${IG}/alice/`);
+  m = await mode(page);
+  check(S, 'only the home feed is paged', m.attr === null && m.snap === 'normal' && !m.button, JSON.stringify(m));
+  await gotoSafe(page, `${IG}/`);
+  await page.evaluate(() => window.__INSTA_INJECTOR.destroyFilters());
+  const after = await page.evaluate(() => ({
+    attr: document.documentElement.getAttribute('data-ind-feed-mode'),
+    button: !!document.querySelector('[data-ind-ui="skip"]'),
+    actions: document.querySelectorAll('[data-ind-action]').length,
+    snap: getComputedStyle(document.documentElement).scrollSnapType,
+  }));
+  check(S, 'switching the engine off removes every trace', after.attr === null && !after.button && after.actions === 0 && !/mandatory/.test(after.snap), JSON.stringify(after));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 async function suitePhone(browser, tag) {
   const S = `${tag} phone`;
   const { context, page, errors } = await newPage(browser, { width: 390, height: 844 });
@@ -447,6 +529,7 @@ function unitChecks() {
     const browser = await type.launch();
     try {
       await suiteDesktop(browser, tag);
+      await suitePaged(browser, tag);
       await suitePhone(browser, tag);
       await suiteFollowingLoop(browser, tag);
       await suiteSearchLoop(browser, tag);

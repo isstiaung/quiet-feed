@@ -260,6 +260,14 @@
         default: 30,
       },
     },
+    {
+      id: 'pagedFeed',
+      label: 'One at a Time',
+      description: 'Show one post per screen on your feed, with a Skip button',
+      defaultEnabled: false,
+      // A post in the feed. Only on the home feed, not on profiles or posts.
+      paged: { item: 'main article', path: /^\/$/ },
+    },
 
     ],
   });
