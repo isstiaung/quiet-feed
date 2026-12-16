@@ -1,21 +1,22 @@
 /**
- * Shared test helpers. Instagram is never contacted: every request to
- * www.instagram.com is answered with tests/fixture.html.
+ * Shared test helpers. No site is ever contacted: every request to a site is
+ * answered with its mock page, sites/<id>/fixtures/mock.html.
  */
 const fs = require('fs');
 const path = require('path');
 
 const REPO = path.resolve(__dirname, '..');
 const IG = 'https://www.instagram.com';
-const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixture.html'), 'utf8');
+const bundle = require('../scripts/shared-bundle');
+const mockPage = id => fs.readFileSync(path.join(REPO, 'sites', id, 'fixtures/mock.html'), 'utf8');
+const FIXTURE = mockPage('instagram');
 const IG_URL = /^https:\/\/www\.instagram\.com\//;
 const X = 'https://x.com';
 const X_URL = /^https:\/\/x\.com\//;
-const X_FIXTURE = fs.readFileSync(path.join(__dirname, 'fixture-x.html'), 'utf8');
+const X_FIXTURE = mockPage('x');
 
 function engineSource() {
-  return fs.readFileSync(path.join(REPO, 'shared/filters.js'), 'utf8') + '\n' +
-    fs.readFileSync(path.join(REPO, 'shared/injector.js'), 'utf8');
+  return bundle.filtersSource() + '\n' + bundle.injectorSource();
 }
 
 function serveFixture(route) {
@@ -64,4 +65,4 @@ const toast = page => page.evaluate(() => {
   return el && el.style.opacity === '1' ? el.textContent : null;
 });
 
-module.exports = { REPO, IG, IG_URL, X, X_URL, FIXTURE, engineSource, serveFixture, serveXFixture, createReporter, gotoSafe, hidden, text, toast };
+module.exports = { mockPage, REPO, IG, IG_URL, X, X_URL, FIXTURE, engineSource, serveFixture, serveXFixture, createReporter, gotoSafe, hidden, text, toast };

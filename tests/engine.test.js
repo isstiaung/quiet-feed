@@ -1,5 +1,5 @@
 /**
- * Filter engine tests in Chromium and WebKit against tests/fixture.html.
+ * Filter engine tests in Chromium and WebKit against sites/instagram/fixtures/mock.html.
  * Also covers the mobile injection script and URL helpers.
  *
  *   npm test            (from the repo root)
@@ -12,6 +12,7 @@ const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundS
 const mobile = require('./.compiled/utils/filters.js');
 
 const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
+const redirectedFrom = page => page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-ind-redirected-from'), snap: window.__INSTA_INJECTOR.inspect().redirectedFrom }));
 const report = createReporter();
 const check = report.check;
 
@@ -44,6 +45,8 @@ async function suiteDesktop(browser, tag) {
 
   await gotoSafe(page, `${IG}/`);
   check(S, 'home redirects to Following feed', page.url() === `${IG}/?variant=following`, page.url());
+  let from = await redirectedFrom(page);
+  check(S, 'Following redirect marks the page it came from', from.attr === '/' && from.snap === '/', JSON.stringify(from));
 
   for (const sel of ['#post-sponsored', '#post-spanish-ad', '#post-suggested', '#post-reel', '#carousel',
     '#cutoff-heading', '#post-after-cutoff-1', '#post-after-cutoff-2', '#side-sugg', '#likes',
@@ -191,12 +194,16 @@ async function suiteDesktop(browser, tag) {
   await gotoSafe(page, `${IG}/reels/`);
   check(S, '/reels/ goes home', page.url() === `${IG}/?variant=following`, page.url());
   check(S, '/reels/ toast after reload', (await toast(page)) === 'Reels are blocked', await toast(page));
+  const fromReels = await redirectedFrom(page);
+  check(S, 'a blocked page marks where it sent you from', fromReels.attr === '/reels/' && fromReels.snap === '/reels/', JSON.stringify(fromReels));
   await gotoSafe(page, `${IG}/explore/`);
   check(S, 'wide /explore/ goes home', page.url() === `${IG}/?variant=following`, page.url());
   await gotoSafe(page, `${IG}/stories/alice/123/`);
   check(S, '/stories/ goes home', page.url() === `${IG}/?variant=following`, page.url());
   await gotoSafe(page, `${IG}/explore/search/`);
   check(S, '/explore/search/ allowed', page.url() === `${IG}/explore/search/`, page.url());
+  const fromNowhere = await redirectedFrom(page);
+  check(S, 'a page you chose carries no redirect mark', fromNowhere.attr === null && fromNowhere.snap === null, JSON.stringify(fromNowhere));
   await expectHidden(S, page, '#search-input', false);
 
   // Daily limit
@@ -257,6 +264,8 @@ async function suitePhone(browser, tag) {
   check(S, 'search button opens search, not the grid', page.url() === `${IG}/explore/search/`, page.url());
   await gotoSafe(page, `${IG}/explore/`);
   check(S, '/explore/ redirects to search', page.url() === `${IG}/explore/search/`, page.url());
+  const fromExplore = await redirectedFrom(page);
+  check(S, 'the search redirect marks /explore/', fromExplore.attr === '/explore/', JSON.stringify(fromExplore));
   await gotoSafe(page, `${IG}/explore/tags/cats/`);
   check(S, 'hashtag page blocked', page.url() === `${IG}/?variant=following`, page.url());
   await gotoSafe(page, `${IG}/explore/search/keyword/?q=cats`);

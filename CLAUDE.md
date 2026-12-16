@@ -7,22 +7,25 @@ change it.
 ## Commands
 
 ```
-npm run sync                      # after ANY edit in shared/
-npm test                          # sync check, engine + X + extension tests
+npm run sync                      # after ANY edit in shared/ or sites/
+npm test                          # sync check, registry, engine, each site, extension
 (cd mobile && npm run typecheck)  # after editing mobile/
 npm run set-version 1.3.0         # the only way to change the version
 ```
 
 ## Rules
 
-- Edit the engine only in `shared/`. `chrome-extension/shared/` and
+- Edit the engine only in `shared/`, and a site's filters only in
+  `sites/<id>/` (layout in sites/README.md). `chrome-extension/shared/` and
   `mobile/src/generated/` are generated copies; `npm test` fails if stale.
+  Sync also writes the extension manifest's list of pages from the sites.
+- A site-specific action goes in that site's `hooks.js`, not the engine.
 - The real sites can't be reached from here. Tests run against the mock pages
-  `tests/fixture.html` and `tests/fixture-x.html`. A selector rule is a guess
+  `sites/<id>/fixtures/mock.html`. A selector rule is a guess
   until a person confirms it on the live site, so say which changes are
   unverified.
-- Every behaviour change needs a check in `tests/`, with the page structure
-  added to the mock page.
+- Every behaviour change needs a check (in the site's `site.test.js`, or
+  `tests/` for the engine), with the page structure added to the mock page.
 - State lives in named states reported by `__INSTA_INJECTOR.inspect()`
   (table in CONTRIBUTING.md). Assert on that snapshot in tests, and add new
   states to it.

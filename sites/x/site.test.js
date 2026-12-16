@@ -1,8 +1,8 @@
 /**
- * X (Twitter) filter tests in Chromium and WebKit against tests/fixture-x.html.
+ * X (Twitter) filter tests in Chromium and WebKit against fixtures/mock.html.
  */
 const { chromium, webkit } = require('playwright');
-const { X, X_URL, engineSource, serveXFixture, createReporter, gotoSafe, hidden, text, toast } = require('./helpers');
+const { X, X_URL, engineSource, serveXFixture, createReporter, gotoSafe, hidden, text, toast } = require('../../tests/helpers');
 
 const BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
 const report = createReporter();
@@ -35,6 +35,8 @@ async function suiteX(browser, tag) {
   check(S, 'Following tab selected', await page.evaluate(() =>
     document.getElementById('x-tab-following').getAttribute('aria-selected') === 'true'), 'not selected');
   await expectHidden(S, page, '#x-tab-foryou-wrap', true);
+  const from = await page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-ind-redirected-from'), snap: window.__INSTA_INJECTOR.inspect().redirectedFrom }));
+  check(S, 'the switch to Following is marked as a redirect', from.attr === 'tab:For you' && from.snap === 'tab:For you', JSON.stringify(from));
 
   for (const sel of ['#cell-ad-tracked', '#cell-ad-label', '#cell-wtf-heading', '#cell-wtf-user', '#cell-wtf-more',
     '#x-wtf-aside', '#x-trends-section', '#x-grok', '#x-premium', '#x-premium-aside',

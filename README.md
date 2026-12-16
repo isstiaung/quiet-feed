@@ -148,14 +148,15 @@ or network requests of its own.
 ## How it works
 
 ```
-shared/                 the filter engine; the only place to edit filters
-  filters.js            the sites, what to hide and block, and defaults
+sites/                  one folder per site: its filters, mock page and tests
+shared/                 the filter engine
+  registry.js           how sites register, and the on/off defaults
   injector.js           the engine that applies the filters to the page
-scripts/sync-shared.js  copies shared/ into both apps
+scripts/sync-shared.js  joins sites/ and shared/ into both apps
 chrome-extension/       Manifest V3 extension (shared/ is a generated copy)
 mobile/                 Expo app; a WebView with the engine injected
-  src/generated/        generated from shared/, do not edit
-tests/                  Playwright tests against mock Instagram and X pages
+  src/generated/        generated from shared/ and sites/, do not edit
+tests/                  engine and extension tests against the sites' mock pages
 ```
 
 The engine runs on the site's page and picks the filters for that site. It

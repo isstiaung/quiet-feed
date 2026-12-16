@@ -1,5 +1,5 @@
 /**
- * Quiet Feed filter engine. Runs on every site listed in SITES (filters.js).
+ * Quiet Feed filter engine. Runs on every site in sites/ (see registry.js).
  *
  * SOURCE OF TRUTH. After editing, run `node scripts/sync-shared.js`. It copies
  * this file into the Chrome extension and bundles it into the mobile app, so
@@ -21,6 +21,7 @@
  *   page       allowed | blocked (shield up, leaving) | redirecting
  *   limit      off | exempt | counting | paused (tab hidden or covered) | reached
  *   redirects  per automatic redirect: on | tripped (loop guard) | unavailable
+ *   redirectedFrom  the path (or 'tab:<name>') the engine moved you from, or null
  *   layout     narrow | wide
  *
  * Every element the engine hides carries data-ind-hidden="<filter id>", which
@@ -36,6 +37,7 @@
   const HIDDEN_ATTR = 'data-ind-hidden';
   const TEXT_ATTR = 'data-ind-text';
   const UI_ATTR = 'data-ind-ui';
+  const FROM_ATTR = 'data-ind-redirected-from';
   const NARROW_QUERY = '(max-width: 767px)';
   const FOLLOWING_URL = '/?variant=following';
   const GESTURE_WINDOW_MS = 3000;
@@ -47,6 +49,7 @@
     redirectLog: 'ind-redirect-log-',
     redirectOff: 'ind-redirect-off-',
     toast: 'ind-toast',
+    redirectedFrom: 'ind-redirected-from',
   };
 
   let site = null;
@@ -481,11 +484,15 @@
     if (wanted.getAttribute('aria-selected') !== 'true' && !tabsClicked.has(wanted) && tabClicksThisPage < 3) {
       tabsClicked.add(wanted);
       tabClicksThisPage++;
+      markRedirectedFrom('tab:' + rule.hideText);
       wanted.click();
     }
   }
 
   // ── Actions ──
+
+  // What a site's own actions may use.
+  const HOOK_API = { hide, nthParent, parentContainer };
 
   function applyAction(rule, el, textNode) {
     switch (rule.action) {
@@ -494,10 +501,6 @@
         break;
       case 'hideClosestArticle':
         hide(el.closest('article'));
-        break;
-      case 'hideCell':
-        // An X timeline item, or the post itself outside a timeline.
-        hide(el.closest('[data-testid="cellInnerDiv"]') || el.closest('article'));
         break;
       case 'preferTab':
         preferTab(el, rule);
@@ -536,6 +539,11 @@
         hide(feedItem(el) || parentContainer(el));
         cutoffs.push({ marker: el, filterId: rule.filterId });
         break;
+      default: {
+        // An action the site added in its hooks.js.
+        const custom = site && site.actions && site.actions[rule.action];
+        if (custom) custom(el, rule, HOOK_API, textNode);
+      }
     }
   }
 
@@ -840,8 +848,41 @@
     return times.length;
   }
 
+  // When the engine moves you somewhere you didn't ask for, the page you land
+  // on says so: <html data-ind-redirected-from="/reels/">. Other tools read
+  // it to tell a redirect from a page you chose. noteRedirect() is called on
+  // the page being left; the mark is put on the next page, by a fresh load or
+  // by the next URL change, and goes when you move on from there.
+  function noteRedirect(from) {
+    // A second redirect in a row keeps the page you first asked for.
+    storageSet('sessionStorage', KEYS.redirectedFrom, from || redirectedFrom || location.pathname);
+  }
+
+  // The engine can start before the page has an <html> element, so the mark
+  // is remembered here and painted again once the page has started.
+  let redirectedFrom = null;
+
+  function paintRedirectMark() {
+    const html = document.documentElement;
+    if (!html) return;
+    if (redirectedFrom) html.setAttribute(FROM_ATTR, redirectedFrom);
+    else html.removeAttribute(FROM_ATTR);
+  }
+
+  function markRedirectedFrom(from) {
+    redirectedFrom = from || null;
+    paintRedirectMark();
+  }
+
+  function applyRedirectMark() {
+    const from = storageGet('sessionStorage', KEYS.redirectedFrom);
+    storageRemove('sessionStorage', KEYS.redirectedFrom);
+    markRedirectedFrom(from);
+  }
+
   function goTo(url, message) {
     if (message) storageSet('sessionStorage', KEYS.toast, message);
+    noteRedirect();
     location.replace(url);
   }
 
@@ -859,6 +900,7 @@
     if (canGoBackInApp()) {
       const blockedHref = location.href;
       showToast(message);
+      noteRedirect();
       history.back();
       setTimeout(() => {
         if (location.href === blockedHref) goTo(homeUrl(), message);
@@ -901,6 +943,7 @@
       pageState = 'blocked';
       setShield(true);
       if (hit.rule.narrowRedirect && isNarrow() && redirectAllowed('search')) {
+        noteRedirect();
         location.replace(hit.rule.narrowRedirect);
       } else {
         leaveBlockedPage(blockedMessage(hit));
@@ -911,6 +954,7 @@
     if (featureOn('followingFeed') && location.pathname === '/' &&
         !hasVariant(location.search) && redirectAllowed('following')) {
       pageState = 'redirecting';
+      noteRedirect();
       location.replace(FOLLOWING_URL);
       return true;
     }
@@ -923,6 +967,7 @@
     if (location.href === lastHref) return;
     lastHref = location.href;
     tabClicksThisPage = 0;
+    applyRedirectMark();
     if (guardUrl()) return;
     requestFullPass();
     updateLimitOverlay();
@@ -948,8 +993,12 @@
     if (hit) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (hit.rule.narrowRedirect && isNarrow() && !redirectOff('search')) location.assign(hit.rule.narrowRedirect);
-      else showToast(blockedMessage(hit));
+      if (hit.rule.narrowRedirect && isNarrow() && !redirectOff('search')) {
+        noteRedirect(url.pathname);
+        location.assign(hit.rule.narrowRedirect);
+      } else {
+        showToast(blockedMessage(hit));
+      }
       return;
     }
     // If Instagram stopped honouring the Following feed, Home works normally.
@@ -958,7 +1007,10 @@
       e.preventDefault();
       e.stopImmediatePropagation();
       if (isFollowingFeed()) root.scrollTo({ top: 0, behavior: 'smooth' });
-      else location.assign(FOLLOWING_URL);
+      else {
+        noteRedirect(url.pathname);
+        location.assign(FOLLOWING_URL);
+      }
     }
   }
 
@@ -1222,6 +1274,7 @@
       foreground,
       limit,
       redirects,
+      redirectedFrom,
       hiddenTotal,
       filters: filterStates,
     };
@@ -1286,6 +1339,7 @@
   function start() {
     if (started || !document.body) return;
     started = true;
+    paintRedirectMark();
     lastNarrow = isNarrow();
     lastTickAt = Date.now();
 
@@ -1320,7 +1374,7 @@
       return;
     }
     if (!root.__INSTA_FILTER_STATE) {
-      console.warn('[Quiet Feed] shared/filters.js must load before injector.js; skipping.');
+      console.warn('[Quiet Feed] filters.js must load before injector.js; skipping.');
       return;
     }
     // Run only the filters for the site this page belongs to.
@@ -1332,6 +1386,7 @@
     listen();
     injectCSS();
     lastHref = location.href;
+    applyRedirectMark();
     if (guardUrl()) return;
     if (document.body) start();
     else document.addEventListener('DOMContentLoaded', start, { once: true });
@@ -1364,6 +1419,7 @@
     revealAll();
     hideLimit();
     setShield(false);
+    markRedirectedFrom(null);
     if (toastEl) toastEl.remove();
     observer = null;
     headObserver = null;
