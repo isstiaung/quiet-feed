@@ -55,6 +55,7 @@ Time.
 | Notification Badges | Hides unread counts and the count in the tab title. |
 | Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | A separate daily limit for X, with its own minutes. |
+| One at a Time | Off to start. Shows one post per screen on your home timeline, with a Skip button. |
 
 The extension's popup shows what is happening on the open tab: how many
 things each filter is hiding, and how much of today's time is used.
