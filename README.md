@@ -13,9 +13,10 @@ as a zip and the Android app as an APK, or you can build both yourself.
 > trademark of Meta Platforms, Inc. X is a trademark of X Corp. Quiet Feed
 > uses the names only to say which sites it works with.
 >
-> It only changes what your own screen shows. It doesn't scrape, post, like,
-> follow, message or collect anything, and it never reads your password: you
-> log in on the site's own page.
+> It only changes what your own screen shows. It doesn't post, like, follow or
+> message, and it never reads your password: you log in on the site's own
+> page. It collects nothing unless you switch on reporting to a server you run
+> yourself (Android app only, off by default; see [Privacy](#privacy)).
 
 ## What it does
 
@@ -138,8 +139,9 @@ unknown sources.
 
 ## Privacy
 
-Nothing is collected or sent anywhere. The project has no servers, analytics
-or network requests of its own.
+Out of the box nothing is collected or sent anywhere. The project has no
+servers and no analytics, and the extension makes no network requests of its
+own.
 
 - The extension asks only for the `storage` permission and runs only on
   instagram.com, x.com and twitter.com. Your filter choices sync through your
@@ -147,6 +149,43 @@ or network requests of its own.
 - The app stores your choices on the device.
 - Daily usage is kept in each site's own local storage on your device, so the
   time limit works without any extra permissions.
+
+### Reporting to your own Rot Report server (Android app, off by default)
+
+Rot Report is a separate project: a server
+you run yourself that shows you what you actually read. The Android app can
+send to it. This is the one way anything leaves the app, and it stays off
+until you do both of these in Settings: switch on "Send to my Rot Report
+server", and pair the phone with a code from your server's dashboard.
+
+With it on, the app sends to the address you typed, and nowhere else:
+
+- the pages you open on Instagram and X: address without its query, title,
+  how long you spent;
+- the posts you see: who posted, the text (shortened by your server's
+  settings), how long each was on screen, and whether you skipped or opened
+  it;
+- what Quiet Feed hid: which filter, what kind of thing, the post's id and
+  author. Never its text.
+
+It never sends messages: Instagram's and X's message pages are not read at
+all, and nor are login pages. It never sends your password, cookies or
+anything you type.
+
+How it is kept safe:
+
+- The token that lets the phone send is kept in the phone's encrypted
+  storage. It can only send; it can't read anything back from your server.
+  The code that runs inside the sites' pages is never given it.
+- Only https addresses are accepted.
+- Switching off deletes whatever was still waiting to be sent. Disconnect
+  also removes the pairing.
+- Your server can update the rules for reading a site's layout. The app only
+  accepts an update that is signed with the key built into the app, and never
+  one that would start reading a page the built-in rules treat as private.
+
+The browser extension has none of this. It is unchanged: it asks only for
+`storage` and talks to no server.
 
 ## How it works
 

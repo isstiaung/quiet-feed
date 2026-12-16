@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BackHandler,
   Platform,
@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import WebView, { WebViewNavigation } from 'react-native-webview';
+import WebView, { WebViewMessageEvent, WebViewNavigation } from 'react-native-webview';
 import {
   buildForegroundScript,
   buildInjectScript,
@@ -16,6 +16,14 @@ import {
   buildUpdateScript,
 } from '../utils/filterBridge';
 import { EnabledMap, SITES, SettingsMap, blockedMessageFor, startUrl } from '../utils/filters';
+import {
+  buildCollectorFlushScript,
+  buildCollectorFocusScript,
+  buildCollectorScript,
+  buildCollectorStopScript,
+  buildCollectorUpdateScript,
+} from '../utils/report/collectorBridge';
+import type { CollectorConfig, Reporter } from '../utils/report/reporter';
 
 const USER_AGENT =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
@@ -28,6 +36,9 @@ interface Props {
   config: Config;
   /** False while Settings covers this screen. */
   active: boolean;
+  /** False while the whole app is in the background. */
+  appActive: boolean;
+  reporter: Reporter;
   onOpenSettings: () => void;
 }
 
@@ -41,7 +52,7 @@ interface LoadRequest {
   isTopFrame?: boolean;
 }
 
-export default function WebViewScreen({ config, active, onOpenSettings }: Props) {
+export default function WebViewScreen({ config, active, appActive, reporter, onOpenSettings }: Props) {
   const [activeSite, setActiveSite] = useState(SITES[0].id);
   // Sites opened so far. Each keeps its WebView, so switching keeps your place.
   const [opened, setOpened] = useState<string[]>([SITES[0].id]);
@@ -54,9 +65,19 @@ export default function WebViewScreen({ config, active, onOpenSettings }: Props)
     if (active) setApplied(config);
   }, [active, config]);
 
+  // What Rot Report's collector should run with, or null when reporting is
+  // off or the phone isn't paired. Then no collector is put in any page.
+  const reportVersion = useSyncExternalStore(
+    listener => reporter.subscribe(listener),
+    () => reporter.getState().configVersion,
+  );
+  const collector = useMemo(() => reporter.collectorConfig(), [reporter, reportVersion]);
+
   const injectScript = useMemo(
-    () => buildInjectScript(applied.enabledMap, applied.settings),
-    [applied],
+    () =>
+      buildInjectScript(applied.enabledMap, applied.settings) +
+      (collector ? buildCollectorScript(collector, true) : ''),
+    [applied, collector],
   );
 
   // Android back button goes back inside the visible site.
@@ -106,8 +127,10 @@ export default function WebViewScreen({ config, active, onOpenSettings }: Props)
             key={siteId}
             siteId={siteId}
             visible={siteId === activeSite}
-            onScreen={active && siteId === activeSite}
+            onScreen={active && appActive && siteId === activeSite}
             config={applied}
+            collector={collector}
+            reporter={reporter}
             injectScript={injectScript}
             registerBack={handler => {
               backHandlers.current[siteId] = handler;
@@ -125,11 +148,13 @@ interface SiteWebViewProps {
   /** True when the user can actually see this site. */
   onScreen: boolean;
   config: Config;
+  collector: CollectorConfig | null;
+  reporter: Reporter;
   injectScript: string;
   registerBack: (handler: () => boolean) => void;
 }
 
-function SiteWebView({ siteId, visible, onScreen, config, injectScript, registerBack }: SiteWebViewProps) {
+function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, injectScript, registerBack }: SiteWebViewProps) {
   const webViewRef = useRef<WebView>(null);
   const canGoBack = useRef(false);
   // Decided once. A new source would reload the page and lose your place.
@@ -149,12 +174,41 @@ function SiteWebView({ siteId, visible, onScreen, config, injectScript, register
     if (isOnScreen.current === onScreen) return;
     isOnScreen.current = onScreen;
     webViewRef.current?.injectJavaScript(buildForegroundScript(onScreen));
+    // The collector stops counting attention, and hands over what it has
+    // before the page can be put to sleep.
+    webViewRef.current?.injectJavaScript(buildCollectorFocusScript(onScreen));
+    if (!onScreen) webViewRef.current?.injectJavaScript(buildCollectorFlushScript());
   }, [onScreen]);
+
+  // Reporting switched on, off or given new settings reaches the open page.
+  const lastCollector = useRef(collector);
+  useEffect(() => {
+    if (lastCollector.current === collector) return;
+    const before = lastCollector.current;
+    lastCollector.current = collector;
+    const webView = webViewRef.current;
+    if (!webView) return;
+    if (!collector) webView.injectJavaScript(buildCollectorStopScript());
+    else if (!before) webView.injectJavaScript(buildCollectorScript(collector, isOnScreen.current));
+    else webView.injectJavaScript(buildCollectorUpdateScript(collector));
+  }, [collector]);
+
+  // The only messages a page sends are the collector's records. The
+  // reporter checks where each came from before keeping it.
+  const onMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      reporter.accept(event.nativeEvent.data, event.nativeEvent.url);
+    },
+    [reporter],
+  );
 
   // A page that finishes loading while covered starts a fresh engine, which
   // assumes it is on screen.
   const onLoadEnd = () => {
-    if (!isOnScreen.current) webViewRef.current?.injectJavaScript(buildForegroundScript(false));
+    if (!isOnScreen.current) {
+      webViewRef.current?.injectJavaScript(buildForegroundScript(false));
+      webViewRef.current?.injectJavaScript(buildCollectorFocusScript(false));
+    }
   };
 
   useEffect(() => {
@@ -196,6 +250,7 @@ function SiteWebView({ siteId, visible, onScreen, config, injectScript, register
         onNavigationStateChange={onNavigationStateChange}
         onShouldStartLoadWithRequest={onShouldStartLoad}
         onLoadEnd={onLoadEnd}
+        onMessage={onMessage}
         injectedJavaScriptBeforeContentLoaded={injectScript}
         injectedJavaScript={injectScript}
         javaScriptEnabled={true}

@@ -16,6 +16,8 @@ import {
   SettingsMap,
   filtersForSite,
 } from '../utils/filters';
+import type { Reporter } from '../utils/report/reporter';
+import ReportSettings from './ReportSettings';
 
 const SECTIONS = SITES.map(site => ({ title: site.label, data: filtersForSite(site.id) }));
 
@@ -24,12 +26,13 @@ interface Props {
   settings: SettingsMap;
   onChangeEnabled: (enabledMap: EnabledMap) => void;
   onChangeSettings: (settings: SettingsMap) => void;
+  reporter: Reporter;
   onBack: () => void;
 }
 
 // The choices live in App, already read from storage, so this screen never
 // shows defaults first or saves over choices it hasn't loaded yet.
-export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, onChangeSettings, onBack }: Props) {
+export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, onChangeSettings, reporter, onBack }: Props) {
   const toggleFilter = useCallback(
     (id: string) => onChangeEnabled({ ...enabledMap, [id]: !enabledMap[id] }),
     [enabledMap, onChangeEnabled],
@@ -110,6 +113,7 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
           <Text style={styles.sectionHeader}>{section.title}</Text>
         )}
         stickySectionHeadersEnabled={false}
+        keyboardShouldPersistTaps="handled"
         ListFooterComponent={
           <View>
             <TouchableOpacity style={styles.toggleAllBtn} onPress={toggleAll}>
@@ -118,6 +122,7 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
               </Text>
             </TouchableOpacity>
             <Text style={styles.footnote}>Changes apply when you go back. Your place is kept.</Text>
+            <ReportSettings reporter={reporter} />
           </View>
         }
       />

@@ -97,6 +97,24 @@ it. Nothing in `shared/`, the extension or the app needs editing: `npm run
 sync` joins the folder into the engine and adds the site's pages to the
 extension's manifest, and `npm test` runs its `site.test.js`.
 
+## Reporting to Rot Report (Android app)
+
+Off by default; what it does and sends is in the README under "Privacy".
+
+- The logic is in `mobile/src/utils/report/` and is tested without a phone
+  (`tests/report.test.js`, with a pretend server). `mobile/src/report.ts`
+  joins it to the phone's storage.
+- The collector that runs inside the pages is Rot Report's, not ours. It is
+  copied into `mobile/vendor/rot-report/` with
+  `node scripts/update-rot-report.js <path to the info-diet repo>`, then
+  `npm run sync`. Read the diff before committing: it runs in the sites'
+  pages. `tests/collector.test.js` runs it beside the filters on the mock
+  pages.
+- Three things must stay true, and each has a check: the page never gets the
+  token; nothing is collected or sent while reporting is off; a site
+  definition from the server is used only if its signature and hash check out
+  and it keeps every private page the shipped one lists.
+
 ## Icons
 
 The icon is drawn in the SVG files in `chrome-extension/icons`. Every PNG,
@@ -154,5 +172,7 @@ and drop everyone's settings.
 ## Scope
 
 This project removes distractions. It doesn't download content, automate
-accounts, scrape data or work around Instagram's privacy settings. Pull
+accounts, scrape other people's data or work around Instagram's privacy
+settings. The one thing that leaves the app, and only when the user switches
+it on, is a record of their own reading, sent to their own server. Pull
 requests in that direction won't be accepted.

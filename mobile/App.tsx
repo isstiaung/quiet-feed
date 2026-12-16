@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import WebViewScreen from './src/screens/WebViewScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import { EnabledMap, SettingsMap } from './src/utils/filters';
 import { loadFilters, loadSettings, saveFilters, saveSettings } from './src/utils/storage';
+import { reporter } from './src/report';
+
+/** How often waiting records are sent while the app is open. */
+const SYNC_EVERY_MS = 5 * 60_000;
+/** How often waiting records are written to storage. */
+const SAVE_EVERY_MS = 30_000;
 
 export interface Config {
   enabledMap: EnabledMap;
@@ -24,13 +30,41 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([loadFilters(), loadSettings()]).then(([enabledMap, settings]) => {
+    Promise.all([loadFilters(), loadSettings(), reporter.load()]).then(([enabledMap, settings]) => {
       if (!cancelled) setConfig({ enabledMap, settings });
     });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // Reporting to Rot Report, when the user has switched it on: send what is
+  // waiting when the app opens, every few minutes while it is open, and
+  // when it is put away. With reporting off these calls do nothing.
+  const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
+  useEffect(() => {
+    if (!config) return;
+    void reporter.sync();
+    const sync = setInterval(() => void reporter.sync(), SYNC_EVERY_MS);
+    const save = setInterval(() => void reporter.saveRecords(), SAVE_EVERY_MS);
+    const subscription = AppState.addEventListener('change', next => {
+      setAppActive(next === 'active');
+      if (next === 'active') {
+        void reporter.sync();
+      } else {
+        // The pages get a moment to hand over their last records first.
+        setTimeout(() => {
+          void reporter.saveRecords();
+          void reporter.sync();
+        }, 400);
+      }
+    });
+    return () => {
+      clearInterval(sync);
+      clearInterval(save);
+      subscription.remove();
+    };
+  }, [config !== null]);
 
   // Android back closes Settings instead of leaving the app.
   useEffect(() => {
@@ -71,6 +105,8 @@ export default function App() {
         <WebViewScreen
           config={config}
           active={screen === 'webview'}
+          appActive={appActive}
+          reporter={reporter}
           onOpenSettings={() => setScreen('settings')}
         />
       </View>
@@ -80,6 +116,7 @@ export default function App() {
           settings={config.settings}
           onChangeEnabled={changeEnabled}
           onChangeSettings={changeSettings}
+          reporter={reporter}
           onBack={() => setScreen('webview')}
         />
       ) : null}

@@ -92,3 +92,12 @@ export function blockedMessageFor(url: string, enabledMap: EnabledMap): string |
   }
   return null;
 }
+
+/**
+ * True for an https address on one of the sites this app shows. Used to
+ * decide whether a message from a page may be trusted as coming from a site.
+ */
+export function isSiteUrl(url: string): boolean {
+  const match = /^https:\/\/(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(?:[/?#]|$)/i.exec(url || '');
+  return !!match && siteForHost(match[1]) !== null;
+}

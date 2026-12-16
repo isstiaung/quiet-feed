@@ -28,5 +28,9 @@ execFileSync(tsc, [
   'src/utils/filters.ts',
   'src/generated/sharedEngine.ts',
   'src/generated/filters.js',
+  'src/generated/rotReport.ts',
+  'src/utils/report/reporter.ts',
+  'src/utils/report/collectorBridge.ts',
+  'src/utils/report/text.ts',
 ], { cwd: mobile, stdio: 'inherit' });
 console.log('compiled mobile helpers to tests/.compiled');

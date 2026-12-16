@@ -16,9 +16,16 @@ and a fix is released as a new version when one is needed.
 
 - The extension runs only on instagram.com, x.com and twitter.com, and asks
   for the `storage` permission alone.
-- It makes no network requests of its own and collects nothing.
-- It doesn't read form fields, cookies or tokens. In the app you log in on
+- The extension makes no network requests of its own and collects nothing.
+- Neither reads form fields, cookies or tokens. In the app you log in on
   the site's own page inside a web view.
+- The Android app collects nothing and contacts no server unless you switch
+  on reporting and pair it with your own Rot Report server (README,
+  "Privacy"). Then it sends what you see on the two sites to that one https
+  address. Things worth reporting here in particular: any way a page could
+  get the token, any way records could go to another address, any way a
+  message or login page could be read, and any way an unsigned site
+  definition could be accepted.
 
 A change that widens any of these is a security change and will be called
 out in the release notes.

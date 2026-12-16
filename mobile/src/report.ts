@@ -1,0 +1,58 @@
+/**
+ * The one Reporter the app uses, joined to the phone: plain settings in
+ * AsyncStorage, the token in encrypted storage, waiting records in a file.
+ * The logic is in utils/report/, where the tests can run it.
+ */
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { File, Paths } from 'expo-file-system';
+import * as SecureStore from 'expo-secure-store';
+import { BUNDLED_DEFINITIONS, COLLECTOR_VERSION, DEFINITIONS_PUBLIC_KEY } from './generated/rotReport';
+import { isSiteUrl } from './utils/filters';
+import { KeyValueStore, Reporter } from './utils/report/reporter';
+
+const STATE_KEY = 'rotReport';
+const TOKEN_KEY = 'rotReportToken';
+
+const state: KeyValueStore = {
+  get: () => AsyncStorage.getItem(STATE_KEY),
+  set: value => AsyncStorage.setItem(STATE_KEY, value),
+  remove: () => AsyncStorage.removeItem(STATE_KEY),
+};
+
+// Encrypted with a key held by the phone's keystore.
+const token: KeyValueStore = {
+  get: () => SecureStore.getItemAsync(TOKEN_KEY),
+  set: value => SecureStore.setItemAsync(TOKEN_KEY, value),
+  remove: () => SecureStore.deleteItemAsync(TOKEN_KEY),
+};
+
+// In the cache folder, which Android leaves out of cloud backups. The system
+// may clear it when the phone is short of space; unsent records are then lost.
+const recordsFile = () => new File(Paths.cache, 'rot-report-records.json');
+const records: KeyValueStore = {
+  async get() {
+    const file = recordsFile();
+    return file.exists ? file.text() : null;
+  },
+  async set(value) {
+    const file = recordsFile();
+    if (!file.exists) file.create();
+    file.write(value);
+  },
+  async remove() {
+    const file = recordsFile();
+    if (file.exists) file.delete();
+  },
+};
+
+export const reporter = new Reporter({
+  fetch: (url, init) => fetch(url, init),
+  now: () => Date.now(),
+  state,
+  token,
+  records,
+  collectorVersion: COLLECTOR_VERSION,
+  publicKey: DEFINITIONS_PUBLIC_KEY,
+  bundled: BUNDLED_DEFINITIONS,
+  isSiteUrl,
+});
