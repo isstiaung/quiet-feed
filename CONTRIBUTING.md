@@ -45,7 +45,8 @@ the element and the popup's diagnostics. That's usually enough for someone
 else to fix it.
 
 To find out why something is hidden that shouldn't be, inspect it: every
-element the engine hides carries `data-ind-hidden="<filter id>"`.
+element the engine hides carries `data-ind-hidden="<filter id>"`. If that filter
+hides a kind of feed item, the element also carries `data-ind-kind="<kind>"`.
 
 ## The engine's states
 

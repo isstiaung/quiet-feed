@@ -158,9 +158,17 @@ async function suiteDesktop(browser, tag) {
   await expectHidden(S, page, '#post-suggested', false);
   await expectHidden(S, page, '#post-after-cutoff-1', false);
   await expectHidden(S, page, '#post-reel', true);
+  const offKinds = await page.evaluate(() => document.querySelectorAll('#post-sponsored[data-ind-kind], #post-reel:not([data-ind-hidden])[data-ind-kind]').length);
+  check(S, 'a revealed item loses its kind', offKinds === 0, String(offKinds));
   await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({}, {}));
   await expectHidden(S, page, '#post-sponsored', true);
   await expectHidden(S, page, '#post-after-cutoff-1', true);
+  const kinds = await page.evaluate(() => {
+    const kind = sel => { const el = document.querySelector(sel).closest('[data-ind-hidden]'); return el && el.getAttribute('data-ind-kind'); };
+    return { ad: kind('#post-sponsored'), reel: kind('#post-reel'), suggested: kind('#post-after-cutoff-1'), badge: document.querySelectorAll('[data-ind-hidden="notificationBadges"][data-ind-kind]').length };
+  });
+  check(S, 'a hidden item says what kind it was', kinds.ad === 'ad' && kinds.reel === 'reel' && kinds.suggested === 'suggested_post', JSON.stringify(kinds));
+  check(S, 'a hidden non-item has no kind', kinds.badge === 0, JSON.stringify(kinds));
 
   // Profile page via in-app navigation
   await page.click('a[href="/alice/"]');
