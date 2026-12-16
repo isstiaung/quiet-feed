@@ -104,6 +104,7 @@ export interface FilterDefinition {
   features?: string[];
   setting?: FilterSetting;
   block?: FilterBlockRule[];
+  kind?: string;
   paged?: { item: string; path?: RegExp };
   css?: unknown[];
   js?: unknown;

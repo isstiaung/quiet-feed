@@ -55,6 +55,7 @@
     filters: [
     {
       id: 'reels',
+      kind: 'reel',
       label: 'Reels',
       description: 'Block Reels pages and hide reels in the feed and on profiles',
       defaultEnabled: true,
@@ -80,6 +81,7 @@
     },
     {
       id: 'ads',
+      kind: 'ad',
       label: 'Ads',
       description: 'Hide sponsored posts',
       defaultEnabled: true,
@@ -109,6 +111,7 @@
     },
     {
       id: 'suggestedPosts',
+      kind: 'suggested_post',
       label: 'Suggested Posts',
       description: 'Hide "Suggested for you" posts mixed into your feed',
       defaultEnabled: true,
@@ -130,6 +133,7 @@
     },
     {
       id: 'stories',
+      kind: 'story',
       label: 'Stories',
       description: 'Hide the stories tray and story rings, and block the story viewer',
       defaultEnabled: true,
@@ -204,6 +208,7 @@
     },
     {
       id: 'suggestedAccounts',
+      kind: 'suggested_account',
       label: 'Suggested Accounts',
       description: 'Hide "Follow" suggestion cards in the feed and sidebar',
       defaultEnabled: true,

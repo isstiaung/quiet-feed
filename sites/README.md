@@ -40,3 +40,12 @@ sites/<id>/
 The engine names no site. If you find yourself wanting to write a site's
 name or one of its addresses in `shared/`, it belongs in the site's folder
 instead: as a field in `site.js`, or as an action in `hooks.js`.
+
+## Kinds
+
+A filter that hides a feed item says what kind of item it is, with `kind`:
+`ad`, `reel`, `story`, `suggested_post`, `suggested_account` and so on. The
+names are shared with Rot Report, a separate project that can read Quiet
+Feed's marks on the page; the full list is `KINDS` in `shared/registry.js`.
+Leave `kind` out for filters that hide navigation, counts or badges. A name
+that isn't on the list fails at start-up.
