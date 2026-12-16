@@ -36,6 +36,7 @@
 
   const STYLE_ID = 'quiet-feed-styles';
   const HIDDEN_ATTR = 'data-ind-hidden';
+  const KIND_ATTR = 'data-ind-kind';
   const TEXT_ATTR = 'data-ind-text';
   const UI_ATTR = 'data-ind-ui';
   const FROM_ATTR = 'data-ind-redirected-from';
@@ -328,8 +329,18 @@
 
   // Marks el as hidden by the running filter. The first filter to hide an
   // element keeps the credit.
+  // When that filter hides a kind of feed item, the element says which
+  // (`kind` in registry.js).
   function mark(el) {
-    if (!el.hasAttribute(HIDDEN_ATTR)) el.setAttribute(HIDDEN_ATTR, currentFilter || '1');
+    if (el.hasAttribute(HIDDEN_ATTR)) return;
+    el.setAttribute(HIDDEN_ATTR, currentFilter || '1');
+    const kind = kindOf(currentFilter);
+    if (kind) el.setAttribute(KIND_ATTR, kind);
+  }
+
+  function kindOf(filterId) {
+    for (const filter of filters) if (filter.id === filterId) return filter.kind || null;
+    return null;
   }
 
   function withFilter(filterId, fn) {
@@ -374,6 +385,7 @@
   function revealAll() {
     document.querySelectorAll('[' + HIDDEN_ATTR + ']').forEach(el => {
       el.removeAttribute(HIDDEN_ATTR);
+      el.removeAttribute(KIND_ATTR);
       el.style.removeProperty('display');
       el.style.removeProperty('visibility');
     });

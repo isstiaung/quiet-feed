@@ -72,6 +72,12 @@ async function suiteX(browser, tag) {
   check(S, 'inspect reports X', snap.site === 'x' && snap.engine === 'running' && snap.filters.xAds.hidden >= 1 &&
     !('following' in snap.redirects) && !('ads' in snap.filters), JSON.stringify(snap));
   const adOwner = await page.evaluate(() => document.querySelector('#cell-ad-label').closest('[data-ind-hidden]').getAttribute('data-ind-hidden'));
+  const kinds = await page.evaluate(() => {
+    const kind = sel => { const el = document.querySelector(sel).closest('[data-ind-hidden]'); return el && el.getAttribute('data-ind-kind'); };
+    return { ad: kind('#cell-ad-label'), tracked: kind('#cell-ad-tracked'), wtf: kind('#cell-wtf-user'), trend: kind('[data-testid="trend"]') };
+  });
+  check(S, 'a hidden item says what kind it was', kinds.ad === 'ad' && kinds.tracked === 'ad' && kinds.wtf === 'suggested_account', JSON.stringify(kinds));
+  check(S, 'a hidden non-item has no kind', kinds.trend === null, JSON.stringify(kinds));
   check(S, 'hidden promoted post names its filter', adOwner === 'xAds', adOwner);
 
   // Toggle ads off and on
