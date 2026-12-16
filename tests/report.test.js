@@ -27,6 +27,8 @@ const check = report.check;
 // ── A signing key and a manifest, made the way Rot Report's publisher does ──
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const PUBLIC_KEY = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64');
+const standby = crypto.generateKeyPairSync('ed25519');
+const STANDBY_KEY = standby.publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64');
 const sha = text => crypto.createHash('sha256').update(text).digest('hex');
 const sign = sites => crypto.sign(null, Buffer.from(defs.canonicalJson(sites)), privateKey).toString('base64');
 
@@ -87,6 +89,18 @@ async function unitDefinitions() {
   r = await verify(wrongKey, files);
   check(S, 'a manifest signed with another key is refused', !r.manifestValid, JSON.stringify(r));
 
+  const byStandby = manifestFor(files);
+  byStandby.signature = crypto.sign(null, Buffer.from(defs.canonicalJson(byStandby.sites)), standby.privateKey).toString('base64');
+  r = await verify(byStandby, files);
+  check(S, 'the standby key alone is not trusted unless the build carries it', !r.manifestValid, '');
+  r = await verify(byStandby, files, { publicKey: [PUBLIC_KEY, STANDBY_KEY] });
+  check(S, 'a manifest signed with the standby key is accepted', r.manifestValid && r.accepted.length === 1, JSON.stringify(r));
+  r = await verify(manifestFor(files), files, { publicKey: [PUBLIC_KEY, STANDBY_KEY] });
+  check(S, 'and so is one signed with the current key', r.manifestValid && r.accepted.length === 1, JSON.stringify(r));
+  r = await verify(wrongKey, files, { publicKey: [PUBLIC_KEY, STANDBY_KEY] });
+  check(S, 'a third key is still refused', !r.manifestValid, '');
+  r = await verify(manifestFor(files), files, { publicKey: ['REPLACE_WITH_PUBLIC_KEY', ''] });
+  check(S, 'placeholder keys trust nothing', !r.manifestValid, '');
   r = await verify(manifestFor(files), files, { publicKey: 'REPLACE_WITH_PUBLIC_KEY' });
   check(S, 'nothing is accepted while the key is a placeholder', !r.manifestValid, JSON.stringify(r));
   r = await verify({ sites: 'x', signature: 5 }, files);
@@ -127,8 +141,9 @@ async function unitDefinitions() {
   const bare2 = require('child_process').spawnSync(process.execPath, [path.join(__dirname, 'report-bare.js'), 'no-encoder'], { env: process.env, encoding: 'utf8' });
   check(S, 'if the signature code can\'t load, nothing is accepted and nothing breaks', bare2.stdout === 'SAFE', bare2.stdout + bare2.stderr.slice(0, 300));
 
-  const key = bytes.base64Decode(rot.DEFINITIONS_PUBLIC_KEY);
-  check(S, 'the shipped key is a real Ed25519 public key', !defs.isPlaceholderKey(rot.DEFINITIONS_PUBLIC_KEY) && key && key.length === 32, rot.DEFINITIONS_PUBLIC_KEY);
+  const shipped = rot.DEFINITIONS_PUBLIC_KEYS;
+  check(S, 'the build ships two different real Ed25519 public keys', shipped.length === 2 && shipped[0] !== shipped[1] &&
+    shipped.every(k => !defs.isPlaceholderKey(k) && (bytes.base64Decode(k) || []).length === 32), JSON.stringify(shipped));
   check(S, 'the shipped definitions are for the app\'s two sites', Object.keys(rot.BUNDLED_DEFINITIONS).sort().join() === 'instagram,x' &&
     Object.values(rot.BUNDLED_DEFINITIONS).every(defs.looksLikeDefinition), '');
   check(S, 'the shipped definitions protect messages', rot.BUNDLED_DEFINITIONS.x.private_surfaces.length > 0 && rot.BUNDLED_DEFINITIONS.instagram.private_surfaces.length > 0, '');
@@ -234,7 +249,7 @@ function setup(server = fakeServer()) {
   const clock = { now: 1_765_900_000_000 };
   const make = () => new Reporter({
     fetch: server.fetch, now: () => clock.now, ...stores,
-    collectorVersion: '0.1.0', publicKey: PUBLIC_KEY, bundled: BUNDLED,
+    collectorVersion: '0.1.0', publicKeys: [PUBLIC_KEY, STANDBY_KEY], bundled: BUNDLED, deviceLabel: 'Quiet Feed on Pixel 8 \u2028',
     isSiteUrl: url => /^https:\/\/([a-z.]+\.)?(x|instagram)\.com(\/|$)/.test(url),
   });
   return { server, stores, clock, make, reporter: make() };
@@ -278,6 +293,8 @@ async function unitReporter() {
   check(S, 'a wrong code doesn\'t pair', (await reporter.pair('rot.test', 'ZZZZZ-00000')) === 'bad_code' && reporter.getState().status === 'unpaired', '');
 
   check(S, 'pairs', (await reporter.pair('rot.test', 'abcde12345')) === 'ok', '');
+  const sentPair = JSON.parse(server.calls.filter(c => c.url.endsWith('/pair')).pop().init.body);
+  check(S, 'pairing names the phone, and sends nothing else', Object.keys(sentPair).sort().join() === 'code,device_name' && sentPair.device_name === 'Quiet Feed on Pixel 8', JSON.stringify(sentPair));
   await reporter.sync();
   const config = reporter.collectorConfig();
   check(S, 'paired: the pages get a device id, settings and the shipped definitions', reporter.getState().status === 'ready' && isUlid(config.deviceId) && config.settings.version === 1 && config.definitions.length === 2 && config.definitions[0] === BUNDLED.x, JSON.stringify(reporter.getState()));

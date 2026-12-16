@@ -6,7 +6,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
-import { BUNDLED_DEFINITIONS, COLLECTOR_VERSION, DEFINITIONS_PUBLIC_KEY } from './generated/rotReport';
+import { Platform } from 'react-native';
+import { BUNDLED_DEFINITIONS, COLLECTOR_VERSION, DEFINITIONS_PUBLIC_KEYS } from './generated/rotReport';
 import { isSiteUrl } from './utils/filters';
 import { KeyValueStore, Reporter } from './utils/report/reporter';
 
@@ -45,6 +46,13 @@ const records: KeyValueStore = {
   },
 };
 
+/** The phone's model, to tell paired devices apart on the server's dashboard. */
+function phoneModel(): string {
+  const constants = Platform.constants as { Model?: string; Brand?: string } | undefined;
+  const model = constants?.Model ?? '';
+  return model ? `Quiet Feed on ${model}` : 'Quiet Feed';
+}
+
 export const reporter = new Reporter({
   fetch: (url, init) => fetch(url, init),
   now: () => Date.now(),
@@ -52,7 +60,8 @@ export const reporter = new Reporter({
   token,
   records,
   collectorVersion: COLLECTOR_VERSION,
-  publicKey: DEFINITIONS_PUBLIC_KEY,
+  publicKeys: DEFINITIONS_PUBLIC_KEYS,
+  deviceLabel: phoneModel(),
   bundled: BUNDLED_DEFINITIONS,
   isSiteUrl,
 });

@@ -38,7 +38,10 @@ export interface ReporterDeps {
   /** Records waiting to be sent. */
   records: KeyValueStore;
   collectorVersion: string;
-  publicKey: string;
+  /** The keys a site definition update may be signed with. */
+  publicKeys: readonly string[];
+  /** Shown beside this phone on the server's dashboard, e.g. the phone model. */
+  deviceLabel?: string;
   bundled: Record<string, SiteDefinitionLike>;
   /** True for an address on one of the sites this app shows. */
   isSiteUrl: (url: string) => boolean;
@@ -190,7 +193,7 @@ export class Reporter {
     if (!server) return 'bad_server';
     const code = normalizeCode(codeInput);
     if (!code) return 'bad_code_format';
-    const result = await pair(this.deps.fetch, server, code);
+    const result = await pair(this.deps.fetch, server, code, this.deps.deviceLabel);
     if (result.ok === false) return result.reason;
     try {
       await this.deps.token.set(result.token);
@@ -382,7 +385,7 @@ export class Reporter {
         current[id] = remote && compareDefinitionVersions(remote.version, shipped) > 0 ? remote.version : shipped;
       }
       const result = await verifyDefinitionUpdate({
-        manifest, publicKey: this.deps.publicKey, current, bundled: this.deps.bundled,
+        manifest, publicKey: this.deps.publicKeys, current, bundled: this.deps.bundled,
         coreVersion: this.deps.collectorVersion,
         fetchFile: id => getDefinitionFile(this.deps.fetch, server, token, id),
       });

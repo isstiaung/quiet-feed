@@ -181,7 +181,8 @@ How it is kept safe:
 - Switching off deletes whatever was still waiting to be sent. Disconnect
   also removes the pairing.
 - Your server can update the rules for reading a site's layout. The app only
-  accepts an update that is signed with the key built into the app, and never
+  accepts an update that is signed with one of the two keys built into the
+  app (the one in use and a standby), and never
   one that would start reading a page the built-in rules treat as private.
 
 The browser extension has none of this. It is unchanged: it asks only for

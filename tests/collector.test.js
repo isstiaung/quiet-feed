@@ -140,6 +140,27 @@ async function suiteInstagram(browser, tag) {
   await context.close();
 }
 
+// The collector started directly at document start, without the app's own
+// wait for the page: it used to fail there (fixed in collector 0.1.2).
+async function suiteBareStart(browser, tag) {
+  const S = `${tag} collector started before the page exists`;
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await context.route(X_URL, serveXFixture);
+  await context.addInitScript(`window.__sent = []; window.__startError = null;
+    try {
+      var api = (function () { ${rot.COLLECTOR_SOURCE}; return RotReportCollector; })();
+      window.__bare = api.createCollector({ source: 'quietfeed-android', deviceId: '${DEVICE}', sink: function (r) { window.__sent.push(r); },
+        settings: {}, definitions: ${JSON.stringify(Object.values(rot.BUNDLED_DEFINITIONS))}, hints: { windowFocused: true } });
+      window.__bare.start();
+    } catch (e) { window.__startError = e.message; }`);
+  const page = await context.newPage();
+  await gotoSafe(page, `${X}/home`);
+  await page.waitForTimeout(800);
+  const state = await page.evaluate(() => ({ error: window.__startError, visit: !!window.__bare.debug().visit, adapter: window.__bare.debug().adapter }));
+  check(S, 'it starts by itself and opens a visit', state.error === null && state.visit && state.adapter === 'x', JSON.stringify(state));
+  await context.close();
+}
+
 async function suiteOff(browser, tag) {
   const S = `${tag} reporting off`;
   const { context, page } = await open(browser, 'x', { collect: false });
@@ -176,6 +197,7 @@ function unitScripts() {
       await suitePaged(browser, tag);
       await suiteInstagram(browser, tag);
       await suiteOff(browser, tag);
+      await suiteBareStart(browser, tag);
     } catch (e) {
       check(tag, 'suite crashed', false, e.stack);
     }
