@@ -9,7 +9,7 @@ import {
 } from '../generated/filters';
 
 /**
- * Sites, filters and their default rules come from /shared/filters.js, copied
+ * Sites, filters and their default rules come from /shared and /sites, joined
  * here by scripts/sync-shared.js. The app keeps no list or default logic of
  * its own.
  */

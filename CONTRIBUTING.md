@@ -15,13 +15,13 @@ npm test
 `npm test` checks that generated files are current, runs the Instagram and X
 tests in Chromium and WebKit, then loads the real extension in Chromium.
 
-## The one rule: edit `shared/`, then sync
+## The one rule: edit `shared/` and `sites/`, then sync
 
-The filter engine lives in `shared/` and nowhere else. The extension and the
-mobile app get generated copies:
+The filter engine lives in `shared/`, and each site's filters in its own
+folder under `sites/`. The extension and the mobile app get generated copies:
 
 ```
-npm run sync      # after any change in shared/
+npm run sync      # after any change in shared/ or sites/
 npm run check     # fails if a generated copy is stale (CI runs this)
 ```
 
@@ -34,10 +34,10 @@ Never edit `chrome-extension/shared/` or `mobile/src/generated/` by hand.
 2. Find a stable hook: an `href`, an `aria-label`, an exact short text, or a
    structural pattern. Instagram's class names are generated and change
    often, so never use them.
-3. Update the rule in `shared/filters.js`. The comment at the top of that file
-   documents every field.
-4. Add the structure to the site's mock page in `tests/` and a check to its
-   test file, so the fix stays fixed.
+3. Update the rule in the site's `sites/<id>/site.js`. The comment at the top
+   of `shared/registry.js` documents every field.
+4. Add the structure to the site's mock page, `sites/<id>/fixtures/mock.html`,
+   and a check to its test file, so the fix stays fixed.
 5. Run `npm run sync` and `npm test`.
 
 If you can't fix it yourself, open a "Broken filter" issue with the HTML of
@@ -63,6 +63,7 @@ __INSTA_INJECTOR.inspect()
 | `page` | `allowed`, `blocked` (hidden and leaving), `redirecting` | `guardUrl` only |
 | `limit.state` | `off`, `exempt`, `counting`, `paused` (tab hidden, or covered in the app), `reached` | `trackUsage`, `showLimit`, `hideLimit`, `setForeground` |
 | `redirects.following`, `redirects.search` | `on`, `tripped` (loop guard gave up for this tab), `unavailable` (no session storage) | `redirectAllowed` |
+| `redirectedFrom` | `null`, or the path the engine moved you from (`/reels/`), or `tab:<name>` for a tab it switched away from. Also on the page as `<html data-ind-redirected-from>` | `noteRedirect`, `applyRedirectMark`, `preferTab` |
 | `layout` | `narrow`, `wide` | `onResize` |
 | `filters[id]` | `enabled`, and `hidden`, the number of things it hides right now | `updateFilters`, every pass |
 
@@ -73,7 +74,7 @@ it as a flag only the engine can see.
 
 ## Adding a filter
 
-Add an entry to `FILTERS` in `shared/filters.js`. Prefer, in order:
+Add an entry to `filters` in the site's `sites/<id>/site.js`. Prefer, in order:
 
 - `block` rules for whole pages. They survive markup changes.
 - `css` selectors built on `href` or `aria-label`.
@@ -81,21 +82,18 @@ Add an entry to `FILTERS` in `shared/filters.js`. Prefer, in order:
 - `js.textMatchers` with `exact: true` and a `context`, so captions and
   usernames can't trigger them.
 
-Set `site` on the filter to the site it belongs to. Use `path` on a rule
+A filter belongs to the site whose folder it is in. Use `path` on a rule
 when it should only act on some pages, such as the home timeline.
 
-New behaviour that isn't hiding or blocking goes in `shared/injector.js` as a
-named feature.
+An action only one site needs goes in that site's `hooks.js`. New behaviour
+that isn't hiding or blocking goes in `shared/injector.js` as a named feature.
 
 ## Adding a site
 
-1. Add the site to `SITES` in `shared/filters.js`: its hostnames, origin,
-   home path, messages path and the paths the time limit ignores.
-2. Add its filters with `site` set to the new id.
-3. Add the hostnames to `content_scripts.matches` in
-   `chrome-extension/manifest.json`.
-4. Add a mock page to `tests/` and a test file like `tests/x.test.js`.
-5. The mobile app picks the site up automatically in its site switcher.
+Add a folder to `sites/`. [sites/README.md](sites/README.md) walks through
+it. Nothing in `shared/`, the extension or the app needs editing: `npm run
+sync` joins the folder into the engine and adds the site's pages to the
+extension's manifest, and `npm test` runs its `site.test.js`.
 
 ## Icons
 

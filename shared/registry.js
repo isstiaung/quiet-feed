@@ -1,0 +1,120 @@
+/**
+ * The list of sites and filters. Each site adds itself from sites/<id>/site.js
+ * (and, optionally, sites/<id>/hooks.js).
+ *
+ * `npm run sync` joins this file and every site folder into the one
+ * filters.js that the extension and the app load. Nothing here names a site.
+ *
+ * A site definition:
+ *   id            folder name
+ *   order         where it sits in menus (lower first)
+ *   label         name shown to people
+ *   origin        where the mobile app loads the site from
+ *   hosts         hostnames the site is served from
+ *   matches       extension match patterns for those hostnames
+ *   homePath      where "home" is, used when leaving a blocked page
+ *   messagesPath  where the time-limit screen's "Open messages" goes
+ *   limitExempt   paths that never count toward the daily limit
+ *   filters       the filters below
+ *
+ * Fields on each filter:
+ *   css              Selectors hidden with display:none. A string, or
+ *                    { selector, media } to apply only under a media query.
+ *   js.textMatchers  { text, exact?, context?, action, ... } tested against
+ *                    short text nodes. text is a string, array or RegExp.
+ *   js.selectors     { selector, action, repeat? }. repeat rules re-run
+ *                    every second instead of once per element.
+ *   block            { path: RegExp, narrowRedirect? } URL paths this filter
+ *                    refuses to show. narrowRedirect is used on phone layouts.
+ *   blockedMessage   Toast shown when a blocked page or link is stopped.
+ *   features         Named behaviours implemented in injector.js.
+ *   setting          One numeric option shown under the toggle.
+ *
+ * Rules in js.selectors and js.textMatchers may also take `path`, a RegExp
+ * the page's pathname must match for the rule to act. Their `action` is one
+ * of the engine's (see applyAction in injector.js) or one the site adds in
+ * its hooks.js.
+ */
+
+(function (root) {
+  'use strict';
+
+  const SITES = [];
+  const FILTERS = [];
+  const rank = id => SITES.findIndex(site => site.id === id);
+
+  function defineSite(definition) {
+    const site = Object.assign({ order: 100, actions: {} }, definition);
+    const filters = site.filters || [];
+    delete site.filters;
+    SITES.push(site);
+    SITES.sort((a, b) => a.order - b.order);
+    for (const filter of filters) FILTERS.push(Object.assign({}, filter, { site: site.id }));
+    // Filters stay grouped by site, in site order.
+    FILTERS.sort((a, b) => rank(a.site) - rank(b.site));
+  }
+
+  function defineHooks(siteId, hooks) {
+    const site = SITES.find(s => s.id === siteId);
+    if (!site) throw new Error('hooks for an unknown site: ' + siteId);
+    Object.assign(site.actions, (hooks && hooks.actions) || {});
+  }
+
+  // A filter list handed in without site names belongs to the first site.
+  const siteOf = filter => filter.site || (SITES[0] && SITES[0].id);
+
+  function siteForHost(hostname) {
+    return SITES.find(site => site.hosts.test(hostname || '')) || null;
+  }
+
+  // How stored choices become the active state. The engine, the popup, the
+  // background worker and the mobile app all call these, so they always agree.
+
+  function resolveEnabled(stored, list) {
+    const filters = list || FILTERS;
+    const saved = stored && typeof stored === 'object' ? stored : {};
+    // Someone who switched every filter for a site off keeps that site's
+    // filters added later off too. Only a saved map covering most of the
+    // site's filters counts, so a partial update such as { ads: false } still
+    // means "defaults for the rest". Each site is judged on its own.
+    const allOffBySite = {};
+    for (const siteId of new Set(filters.map(f => siteOf(f)))) {
+      const own = filters.filter(f => (siteOf(f)) === siteId);
+      const values = own.map(f => saved[f.id]).filter(v => typeof v === 'boolean');
+      allOffBySite[siteId] = values.length >= Math.ceil(own.length / 2) && values.every(v => v === false);
+    }
+    const map = {};
+    for (const filter of filters) {
+      const value = saved[filter.id];
+      const allOff = allOffBySite[siteOf(filter)];
+      map[filter.id] = typeof value === 'boolean' ? value : (allOff ? false : !!filter.defaultEnabled);
+    }
+    return map;
+  }
+
+  function resolveSettings(stored, list) {
+    const filters = list || FILTERS;
+    const saved = stored && typeof stored === 'object' ? stored : {};
+    const map = {};
+    for (const filter of filters) {
+      if (!filter.setting) continue;
+      const value = Number(saved[filter.setting.key]);
+      map[filter.setting.key] = Number.isFinite(value) && value > 0 ? value : filter.setting.default;
+    }
+    return map;
+  }
+
+  // Export for Node (sync script), Metro (mobile app), extension pages,
+  // service workers and WebViews.
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { FILTERS, SITES, siteForHost, resolveEnabled, resolveSettings };
+  }
+  if (root) {
+    root.__QUIET_FEED = { defineSite, defineHooks };
+    root.__INSTA_FILTERS = FILTERS;
+    root.__INSTA_FILTER_STATE = { resolveEnabled, resolveSettings, siteForHost, SITES };
+  }
+})(typeof globalThis !== 'undefined' ? globalThis
+  : typeof self !== 'undefined' ? self
+  : typeof window !== 'undefined' ? window
+  : undefined);
