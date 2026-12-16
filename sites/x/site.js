@@ -42,6 +42,7 @@
     },
     {
       id: 'xAds',
+      kind: 'ad',
       label: 'Ads',
       description: 'Hide promoted posts',
       defaultEnabled: true,
@@ -56,6 +57,7 @@
     },
     {
       id: 'xWhoToFollow',
+      kind: 'suggested_account',
       label: 'Who to Follow',
       description: 'Hide follow suggestions in the timeline and sidebar',
       defaultEnabled: true,

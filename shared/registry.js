@@ -34,6 +34,11 @@
  *   blockedMessage   Toast shown when a blocked page or link is stopped.
  *   features         Named behaviours implemented in injector.js.
  *   setting          One numeric option shown under the toggle.
+ *   kind             optional. What the filter hides, when that is a feed
+ *                    item, in the vocabulary shared with Rot Report (KINDS
+ *                    below): 'ad', 'reel', 'suggested_post' and so on.
+ *                    Leave it out for filters that hide navigation, counts
+ *                    or badges.
  *   paged            { item, path? } for a "one at a time" filter: the selector
  *                    for one feed item, and the paths the mode applies on.
  *
@@ -46,6 +51,10 @@
 (function (root) {
   'use strict';
 
+  // Feed item kinds, shared with Rot Report (its spec/kinds.md).
+  const KINDS = ['post', 'reply', 'quote', 'repost', 'suggested_post', 'suggested_account',
+    'ad', 'reel', 'story', 'video', 'link', 'job', 'comment', 'other'];
+
   const SITES = [];
   const FILTERS = [];
   const rank = id => SITES.findIndex(site => site.id === id);
@@ -56,7 +65,12 @@
     delete site.filters;
     SITES.push(site);
     SITES.sort((a, b) => a.order - b.order);
-    for (const filter of filters) FILTERS.push(Object.assign({}, filter, { site: site.id }));
+    for (const filter of filters) {
+      if (filter.kind && KINDS.indexOf(filter.kind) < 0) {
+        throw new Error('filter ' + filter.id + ' has an unknown kind: ' + filter.kind);
+      }
+      FILTERS.push(Object.assign({}, filter, { site: site.id }));
+    }
     // Filters stay grouped by site, in site order.
     FILTERS.sort((a, b) => rank(a.site) - rank(b.site));
   }
@@ -114,7 +128,7 @@
   // Export for Node (sync script), Metro (mobile app), extension pages,
   // service workers and WebViews.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { FILTERS, SITES, siteForHost, resolveEnabled, resolveSettings };
+    module.exports = { FILTERS, SITES, KINDS, siteForHost, resolveEnabled, resolveSettings };
   }
   if (root) {
     root.__QUIET_FEED = { defineSite, defineHooks };

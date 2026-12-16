@@ -52,6 +52,20 @@ new Function('module', 'exports', bundle.filtersSource() + `
 (function (root) { root.__QUIET_FEED.defineSite({ id: 'bare', label: 'Bare', origin: 'https://bare.test', hosts: /bare\\.test$/, matches: ['*://bare.test/*'], homePath: '/', messagesPath: '/m', limitExempt: /^\\/m/, filters: [] }); })(globalThis);`)(bare, bare.exports);
 check('a site with no hooks file has no extra actions', Object.keys(bare.exports.SITES.find(s => s.id === 'bare').actions).length === 0, '');
 check('hooks for an unknown site are refused', globalThis.__HOOK_THREW === true, '');
+const kindOf = id => (shared.FILTERS.find(f => f.id === id) || {}).kind;
+check('filters that hide feed items say what kind they hide',
+  kindOf('ads') === 'ad' && kindOf('reels') === 'reel' && kindOf('suggestedPosts') === 'suggested_post' &&
+  kindOf('stories') === 'story' && kindOf('suggestedAccounts') === 'suggested_account' &&
+  kindOf('xAds') === 'ad' && kindOf('xWhoToFollow') === 'suggested_account', '');
+check('every kind is in the shared vocabulary', shared.FILTERS.every(f => !f.kind || shared.KINDS.includes(f.kind)), '');
+check('filters that hide no feed item have no kind', kindOf('likeCounts') === undefined && kindOf('xBadges') === undefined, '');
+let kindThrew = false;
+try {
+  const bad = { exports: {} };
+  new Function('module', 'exports', bundle.filtersSource() + `
+(function (root) { root.__QUIET_FEED.defineSite({ id: 'badkind', label: 'B', origin: 'https://b.test', hosts: /b\\.test$/, matches: ['*://b.test/*'], homePath: '/', messagesPath: '/m', limitExempt: /^\\/m/, filters: [{ id: 'bk', label: 'x', description: 'x', kind: 'advert' }] }); })(globalThis);`)(bad, bad.exports);
+} catch (e) { kindThrew = /unknown kind/.test(e.message); }
+check('a made-up kind is refused', kindThrew, '');
 
 // The extension runs on exactly the pages the sites ask for.
 const manifest = JSON.parse(fs.readFileSync(path.join(bundle.ROOT, 'chrome-extension/manifest.json'), 'utf8'));
