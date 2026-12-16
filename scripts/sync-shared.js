@@ -91,6 +91,7 @@ export interface SiteDefinition {
   homePath: string;
   messagesPath: string;
   limitExempt: RegExp;
+  preferredFeed?: { feature: string; path: string; url: string; chosen: RegExp; active: RegExp };
 }
 
 export interface FilterDefinition {

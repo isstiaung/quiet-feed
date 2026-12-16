@@ -19,7 +19,8 @@ npm run set-version 1.3.0         # the only way to change the version
   `sites/<id>/` (layout in sites/README.md). `chrome-extension/shared/` and
   `mobile/src/generated/` are generated copies; `npm test` fails if stale.
   Sync also writes the extension manifest's list of pages from the sites.
-- A site-specific action goes in that site's `hooks.js`, not the engine.
+- The engine names no site (a test checks this). A site-specific action goes
+  in that site's `hooks.js`, a site-specific address or setting in `site.js`.
 - The real sites can't be reached from here. Tests run against the mock pages
   `sites/<id>/fixtures/mock.html`. A selector rule is a guess
   until a person confirms it on the live site, so say which changes are

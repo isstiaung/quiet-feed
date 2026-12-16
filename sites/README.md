@@ -26,8 +26,8 @@ sites/<id>/
      usernames can't trigger them.
 3. If a rule needs to do something the engine's actions can't, add the action
    in `hooks.js` and name it in the rule's `action`. Keep hooks small: they
-   get the element, the rule and `api.hide`, `api.nthParent` and
-   `api.parentContainer`.
+   get the element, the rule and `api.hide`, `api.nthParent`,
+   `api.parentContainer` and `api.isPageRoot`.
 4. Build `fixtures/mock.html`: a hand-written page with the same hooks as the
    real one (never a copy of the site's markup, logos or anyone's posts), and
    write `site.test.js` against it.
@@ -37,7 +37,6 @@ sites/<id>/
 6. Write the folder's `README.md`, including which rules a person has
    confirmed on the live site and when. Until then a selector is a guess.
 
-Not yet per site: a few behaviours still live in the engine because only one
-site needs them so far (Instagram's Following-feed redirect and its
-suggestion and notes blocks). They move into hooks when a second site needs
-something similar.
+The engine names no site. If you find yourself wanting to write a site's
+name or one of its addresses in `shared/`, it belongs in the site's folder
+instead: as a field in `site.js`, or as an action in `hooks.js`.

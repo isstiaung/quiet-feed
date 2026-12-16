@@ -42,7 +42,6 @@
   const MODE_ATTR = 'data-ind-feed-mode';
   const ACTION_ATTR = 'data-ind-action';
   const NARROW_QUERY = '(max-width: 767px)';
-  const FOLLOWING_URL = '/?variant=following';
   const GESTURE_WINDOW_MS = 3000;
   const MAX_TEXT_LENGTH = 80;
   const HAS_RE = /:has\(/;
@@ -460,20 +459,6 @@
     return null;
   }
 
-  // The block around a "Suggested for you" heading: the first ancestor that
-  // holds several Follow buttons, never one that holds posts or a profile.
-  const FOLLOW_RE = /Follow(?!ing|ers?|ed)/g;
-  function suggestionBlock(el) {
-    let node = el.parentElement;
-    for (let i = 0; i < 12 && node; i++) {
-      if (isPageRoot(node) || node.querySelector('article, header, nav')) break;
-      const follows = (node.textContent.match(FOLLOW_RE) || []).length;
-      if (follows >= 2) return node;
-      node = node.parentElement;
-    }
-    return parentContainer(el);
-  }
-
   // The feed item that contains el: the ancestor whose siblings are posts.
   function feedItem(el) {
     let node = el;
@@ -488,30 +473,6 @@
       node = parent;
     }
     return null;
-  }
-
-  // The horizontal row of Notes bubbles above the chat list. Never returns
-  // anything taller than a bubble row, so the inbox itself can't vanish.
-  function notesRow(el) {
-    let item = null;
-    let node = el.parentElement;
-    for (let i = 0; i < 10 && node && !isPageRoot(node); i++) {
-      if (node.querySelector('a[href^="/direct/t/"]')) break;
-      if (node.getBoundingClientRect().height > 220) break;
-      if (!item && node.querySelector('img')) item = node;
-      if (isHorizontalRow(node)) return node;
-      node = node.parentElement;
-    }
-    return item;
-  }
-
-  function isHorizontalRow(node) {
-    const kids = Array.prototype.filter.call(node.children, k => k.querySelector('img'));
-    if (kids.length < 2) return false;
-    const first = kids[0].getBoundingClientRect();
-    const second = kids[1].getBoundingClientRect();
-    if (second.left <= first.left) return false;
-    return kids.every(k => Math.abs(k.getBoundingClientRect().top - first.top) < 4);
   }
 
   function isReddish(color) {
@@ -578,7 +539,7 @@
   // ── Actions ──
 
   // What a site's own actions may use.
-  const HOOK_API = { hide, nthParent, parentContainer };
+  const HOOK_API = { hide, nthParent, parentContainer, isPageRoot };
 
   function applyAction(rule, el, textNode) {
     switch (rule.action) {
@@ -602,12 +563,6 @@
         break;
       case 'hideParentContainer':
         hide(parentContainer(el));
-        break;
-      case 'hideSuggestionBlock':
-        hide(suggestionBlock(el));
-        break;
-      case 'hideNotesRow':
-        hide(notesRow(el));
         break;
       case 'hideCountText':
         hideCountText(el);
@@ -901,17 +856,28 @@
     return hit.filter.blockedMessage || hit.filter.label + ' is blocked';
   }
 
+  // A site may prefer one version of its home feed (see `preferredFeed` in
+  // registry.js): Instagram's Following feed, reached by a query string.
+  function preferredFeed() {
+    const feed = site && site.preferredFeed;
+    return feed && featureOn(feed.feature) ? feed : null;
+  }
+
   function homeUrl() {
-    if (featureOn('followingFeed')) return FOLLOWING_URL;
+    const feed = preferredFeed();
+    if (feed) return feed.url;
     return site ? site.homePath : '/';
   }
 
-  function hasVariant(search) {
-    return /[?&]variant=/.test(search || '');
+  // True for the home feed's address when nobody has picked a version of it.
+  function wantsPreferredFeed(pathname, search) {
+    const feed = preferredFeed();
+    return !!feed && pathname === feed.path && !feed.chosen.test(search || '');
   }
 
-  function isFollowingFeed() {
-    return location.pathname === '/' && /[?&]variant=following(&|$)/.test(location.search);
+  function onPreferredFeed() {
+    const feed = preferredFeed();
+    return !!feed && location.pathname === feed.path && feed.active.test(location.search);
   }
 
   // While a blocked page is on screen, hide it and keep its media paused.
@@ -997,7 +963,7 @@
   }
 
   // Guards each automatic redirect against a reload loop, in case Instagram
-  // keeps undoing it (stripping ?variant=following, or sending the search
+  // keeps undoing it (stripping the preferred feed's query, or sending the search
   // page back to Explore). After a few redirects nobody asked for, that
   // redirect stays off for the rest of the browsing session.
   function redirectAllowed(name) {
@@ -1037,11 +1003,10 @@
       return true;
     }
     setShield(false);
-    if (featureOn('followingFeed') && location.pathname === '/' &&
-        !hasVariant(location.search) && redirectAllowed('following')) {
+    if (wantsPreferredFeed(location.pathname, location.search) && redirectAllowed('following')) {
       pageState = 'redirecting';
       noteRedirect();
-      location.replace(FOLLOWING_URL);
+      location.replace(preferredFeed().url);
       return true;
     }
     pageState = 'allowed';
@@ -1093,14 +1058,13 @@
       return;
     }
     // If Instagram stopped honouring the Following feed, Home works normally.
-    if (featureOn('followingFeed') && !redirectOff('following') &&
-        url.pathname === '/' && !hasVariant(url.search)) {
+    if (!redirectOff('following') && wantsPreferredFeed(url.pathname, url.search)) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (isFollowingFeed()) root.scrollTo({ top: 0, behavior: 'smooth' });
+      if (onPreferredFeed()) root.scrollTo({ top: 0, behavior: 'smooth' });
       else {
         noteRedirect(url.pathname);
-        location.assign(FOLLOWING_URL);
+        location.assign(preferredFeed().url);
       }
     }
   }
@@ -1352,7 +1316,7 @@
     }
 
     const redirects = {};
-    if (featureOn('followingFeed')) redirects.following = redirectState('following');
+    if (preferredFeed()) redirects.following = redirectState('following');
     if (plan.blockRules.some(entry => entry.rule.narrowRedirect)) redirects.search = redirectState('search');
 
     return {
@@ -1476,7 +1440,9 @@
     // Run only the filters for the site this page belongs to.
     site = root.__INSTA_FILTER_STATE.siteForHost(location.hostname);
     if (!site) return;
-    filters = (Array.isArray(filterDefs) ? filterDefs : []).filter(f => (f.site || 'instagram') === site.id);
+    // A list handed in without site names belongs to the first site.
+    const firstSite = (root.__INSTA_FILTER_STATE.SITES[0] || {}).id;
+    filters = (Array.isArray(filterDefs) ? filterDefs : []).filter(f => (f.site || firstSite) === site.id);
     if (!filters.length) return;
     applyState(enabledMap, settingsMap);
     listen();

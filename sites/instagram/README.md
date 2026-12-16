@@ -9,8 +9,8 @@ like counts, app promos, notification badges, autoplay and the daily limit.
 - **One at a Time** (off by default) has never run on the live site. It
   assumes a feed post is `main article` and that the page itself scrolls.
 - **Not checked live:** anything behind a login in the Android app.
-- **Tests:** this site's checks are in `tests/engine.test.js`, because the
-  engine's own tests were written against this mock page. A `site.test.js`
-  here would be picked up as well.
-- **Still in the engine, not in hooks:** the Following-feed redirect and the
-  suggestion-block and notes-row actions.
+- **Hooks:** `hideSuggestionBlock` finds the block around a "Suggested for
+  you" heading; `hideNotesRow` finds the row of Notes bubbles above the chats.
+- **Following feed:** `preferredFeed` in `site.js` says where it lives.
+- **Tests:** `site.test.js`, against `fixtures/mock.html`, in Chromium and
+  WebKit.

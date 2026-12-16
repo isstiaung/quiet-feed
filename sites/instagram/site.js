@@ -43,6 +43,15 @@
     homePath: '/',
     messagesPath: '/direct/inbox/',
     limitExempt: /^\/(direct|accounts)\//,
+    // The chronological feed of accounts you follow, used while the
+    // Following Feed filter is on.
+    preferredFeed: {
+      feature: 'followingFeed',
+      path: '/',
+      url: '/?variant=following',
+      chosen: /[?&]variant=/,
+      active: /[?&]variant=following(&|$)/,
+    },
     filters: [
     {
       id: 'reels',
