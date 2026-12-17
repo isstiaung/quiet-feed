@@ -61,6 +61,31 @@
         <div data-testid="cellInnerDiv" id="cell-wtf-more"><a href="/i/connect_people">Show more</a></div>
         <div data-testid="cellInnerDiv" id="cell-normal-2"><article data-testid="tweet"><span>Another friend</span><a href="/another/status/102"><time>3h</time></a><div data-testid="tweetText">I saw an Ad today</div></article></div>
       </div>`,
+    // The timeline X serves since late 2026: a list whose items X places
+    // itself (see layoutList below), with no data-testid in it. Shown when a
+    // test sets window.__listTimeline before the page loads.
+    homeList: `
+      <div role="tablist" id="x-tabs">
+        <button role="tab" type="button" aria-selected="true" id="x-tab-foryou"><span>For you</span></button>
+        <button role="tab" type="button" aria-selected="false" id="x-tab-following"><span>Following</span></button>
+      </div>
+      <form id="x-compose"><textarea aria-label="What's happening?"></textarea></form>
+      <section><h2>Your Home Timeline</h2>
+        <ul id="x-list" style="position: relative; width: 100%; margin: 0; padding: 0; list-style: none;">
+          <li id="li-1"><div role="article" tabindex="0"><a href="/friend/status/1" tabindex="-1" aria-hidden="true"></a><article role="none">
+            <a href="/friend">Friend</a><a href="/friend/status/1">3h</a><div lang="en">hello</div>
+            <div role="group" aria-label="6 replies, 5 reposts, 101 likes, 19 bookmarks">
+              <button type="button" aria-label="6 Replies. Reply">6</button>
+              <button type="button" aria-label="Bookmark" id="x-list-bookmark" onclick="window.__saves = (window.__saves || 0) + 1; this.setAttribute('aria-label', 'Remove bookmark')">b</button>
+              <button type="button" aria-label="Share">s</button>
+            </div></article></div></li>
+          <li id="li-2"><div role="article" tabindex="0"><a href="/another/status/2" tabindex="-1" aria-hidden="true"></a><article role="none">
+            <a href="/another">Another</a><a href="/another/status/2">4h</a><div lang="en">a post that quotes one</div>
+            <div><article><a href="/third/status/9">quoted</a></article></div></article></div></li>
+          <li id="li-3"><div role="article" tabindex="0"><a href="/third/status/3" tabindex="-1" aria-hidden="true"></a><article role="none">
+            <a href="/third">Third</a><a href="/third/status/3">5h</a><div lang="en">third post</div></article></div></li>
+        </ul>
+      </section>`,
     explore: `
       <div id="x-search"><input placeholder="Search"></div>
       <div aria-label="Timeline: Explore">
@@ -80,7 +105,7 @@
   };
 
   function pageFor(path) {
-    if (path === '/home') return 'home';
+    if (path === '/home') return window.__listTimeline ? 'homeList' : 'home';
     if (path === '/explore') return 'explore';
     if (path === '/messages') return 'messages';
     if (path === '/friend') return 'profile';
@@ -89,8 +114,29 @@
     return 'other';
   }
 
+  // X places each list item itself, one under the other, and moves the rest
+  // when one changes height. Seen on x.com: stretching what is inside an item
+  // moved every item below it.
+  let listWatch = null;
+  function layoutList() {
+    const list = document.getElementById('x-list');
+    if (!list) return;
+    let y = 0;
+    for (const li of list.children) {
+      li.style.cssText = 'left: 0px; position: absolute; top: 0px; width: 100%; transform: translateY(' + y + 'px);';
+      y += li.offsetHeight;
+    }
+    list.style.height = y + 'px';
+  }
+
   function render() {
     document.getElementById('primary').innerHTML = PAGES[pageFor(location.pathname)];
+    if (listWatch) listWatch.disconnect();
+    const list = document.getElementById('x-list');
+    if (!list) return;
+    layoutList();
+    listWatch = new ResizeObserver(layoutList);
+    for (const li of list.children) listWatch.observe(li);
   }
 
   function go(path) {

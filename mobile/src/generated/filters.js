@@ -41,7 +41,7 @@
  *                    below): 'ad', 'reel', 'suggested_post' and so on.
  *                    Leave it out for filters that hide navigation, counts
  *                    or badges.
- *   paged            { item, path?, save?, saved? } for a "one at a time"
+ *   paged            { item, stretch?, path?, save?, saved? } for a "one at a time"
  *                    filter: the selector for one feed item, and the paths
  *                    the mode applies on. `save` is the site's own save
  *                    control inside an item, which the Save button presses;
@@ -690,13 +690,20 @@
       label: 'One at a Time',
       description: 'Show one post per screen on your home timeline, with Skip and Save buttons',
       defaultEnabled: false,
-      // A timeline cell that holds a post. Only on the home timeline.
+      // One post in the home timeline. X draws the timeline as a list whose
+      // items it places itself, following the height of what is inside each
+      // one, so the part inside is what gets stretched (seen on x.com,
+      // December 2026). The second form is the older timeline, kept for
+      // wherever X still serves it.
       paged: {
-        item: 'div[data-testid="cellInnerDiv"]:has(article)',
+        item: ':is(main ul > li:has(article), div[data-testid="cellInnerDiv"]:has(article))',
+        stretch: '> *',
         path: /^\/home\/?$/,
-        // The bookmark under a post, where X shows one.
-        save: '[data-testid="bookmark"]',
-        saved: '[data-testid="removeBookmark"]',
+        // The bookmark under a post, where X shows one. What it is called
+        // once a post is saved is a guess until someone checks it.
+        save: 'button[aria-label="Bookmark"]:not([aria-pressed="true"]), [data-testid="bookmark"]',
+        saved: 'button[aria-label="Remove bookmark"], button[aria-label="Bookmarked"], ' +
+          'button[aria-label="Bookmark"][aria-pressed="true"], [data-testid="removeBookmark"]',
       },
     },
     ],
