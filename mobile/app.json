@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Quiet Feed",
-    "slug": "insta-no-distraction",
+    "slug": "quiet-feed",
     "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -16,7 +16,7 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.instanodistraction",
+      "package": "me.quietfeed",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0E2A27"
@@ -31,11 +31,6 @@
     "plugins": [
       "expo-secure-store",
       "expo-background-task"
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "00000000-0000-0000-0000-000000000000"
-      }
-    }
+    ]
   }
 }
