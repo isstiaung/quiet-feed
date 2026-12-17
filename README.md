@@ -74,17 +74,21 @@ Works in Chrome, Brave, Edge, Arc and other Chromium browsers.
 
 1. Download `quiet-feed-extension-<version>.zip` from the latest
    [release](https://github.com/isstiaung/quiet-feed/releases) and unzip it
-   somewhere it can stay. Or clone this repository; the folder is then
-   `chrome-extension`. There is no build step.
+   inside a folder you keep for extensions, such as `~/Extensions`, not
+   Downloads. The browser loads the extension from that folder every time
+   it starts, so moving or deleting the folder removes the extension. Or
+   clone this repository; the folder is then `chrome-extension`. There is
+   no build step.
 2. Open `chrome://extensions` (`brave://extensions` in Brave) and turn on
    **Developer mode**.
 3. Click **Load unpacked** and choose the unzipped `quiet-feed-extension`
    folder.
 4. Open instagram.com or x.com. Use the toolbar icon to change filters.
 
-To update, replace the folder's contents with the new release (or
-`git pull`), then press the reload arrow on the extension's card. Your
-filter choices are kept, and they survive moving the folder.
+To update, unzip the new release over the same folder (or `git pull`),
+then press the reload arrow on the extension's card. Your filter choices
+are kept. If the folder does get moved, load it again from its new place
+and your choices come back.
 
 Browsers only install packaged extensions from a store, so loading the
 folder by hand is the one way to install without a listing.
