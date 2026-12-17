@@ -135,9 +135,9 @@ a signed Android APK and publish them
 (`.github/workflows/release.yml`).
 
 ```
-npm run set-version 1.3.0     # writes the version to every file that has one
+npm run set-version 1.3.1     # writes the version to every file that has one
 # commit that, and merge it to main
-git tag v1.3.0 && git push origin v1.3.0
+git tag v1.3.1 && git push origin v1.3.1
 ```
 
 The workflow refuses a tag that doesn't match the version in the files.
@@ -147,7 +147,8 @@ publishing, for example after changing the workflow, run it by hand from
 the Actions tab or with `gh workflow run release.yml --ref <your-branch>`.
 
 Once per repository, the Android signing key has to be created and stored
-in the repository's secrets:
+in the repository's `release` environment, which only version tags can use
+(on a free account the repository has to be public for this):
 
 ```
 bash scripts/setup-android-signing.sh
