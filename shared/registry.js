@@ -39,7 +39,7 @@
  *                    below): 'ad', 'reel', 'suggested_post' and so on.
  *                    Leave it out for filters that hide navigation, counts
  *                    or badges.
- *   paged            { item, path?, save?, saved? } for a "one at a time"
+ *   paged            { item, stretch?, path?, save?, saved? } for a "one at a time"
  *                    filter: the selector for one feed item, and the paths
  *                    the mode applies on. `save` is the site's own save
  *                    control inside an item, which the Save button presses;

@@ -194,6 +194,64 @@ async function suitePaged(browser, tag) {
   await context.close();
 }
 
+// One at a Time on the list timeline X serves since late 2026, where X
+// places every post itself.
+async function suitePagedList(browser, tag) {
+  const S = `${tag} x paged list`;
+  const { context, page, errors } = await newPage(browser, { before: ['window.__listTimeline = true;'] });
+  await gotoSafe(page, `${X}/home`);
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: true }, {}));
+  await page.waitForFunction(() => document.getElementById('li-2').getBoundingClientRect().height >= window.innerHeight, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  const layout = await page.evaluate(() => {
+    const items = Array.from(document.querySelectorAll('#x-list > li'));
+    return {
+      mode: window.__INSTA_INJECTOR.inspect().feedMode,
+      viewport: window.innerHeight,
+      heights: items.map(li => Math.round(li.getBoundingClientRect().height)),
+      tops: items.map(li => Math.round(li.getBoundingClientRect().top + window.scrollY)),
+      align: items.map(li => getComputedStyle(li).scrollSnapAlign),
+    };
+  });
+  check(S, 'each post in the list fills the screen', layout.mode === 'paged' && layout.heights.length === 3 && layout.heights.every(h => h >= layout.viewport), JSON.stringify(layout));
+  check(S, 'the posts do not overlap', layout.tops.every((t, i) => i === 0 || t >= layout.tops[i - 1] + layout.heights[i - 1]), JSON.stringify(layout));
+  check(S, 'scrolling rests on each post', layout.align.every(a => /start/.test(a)), JSON.stringify(layout.align));
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(400);
+  const top = await page.evaluate(() => ({ y: Math.round(window.scrollY), compose: Math.round(document.getElementById('x-compose').getBoundingClientRect().top) }));
+  check(S, 'the box you write in, above the first post, stays reachable', top.y === 0 && top.compose >= 0, JSON.stringify(top));
+
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForFunction(() => Math.abs(document.getElementById('li-2').getBoundingClientRect().top) < 3, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(400); // let the smooth scroll come to rest
+  const skipped = await page.evaluate(() => ({
+    first: document.getElementById('li-1').getAttribute('data-ind-action'),
+    top: Math.round(document.getElementById('li-2').getBoundingClientRect().top),
+  }));
+  check(S, 'Skip moves to the next post in the list', skipped.first === 'skip' && Math.abs(skipped.top) < 3, JSON.stringify(skipped));
+
+  await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForFunction(() => Math.abs(document.getElementById('li-2').getBoundingClientRect().top) < 3, null, { timeout: 4000 }).catch(() => {});
+  const saved = await page.evaluate(() => ({
+    mark: document.getElementById('li-1').getAttribute('data-ind-action'),
+    presses: window.__saves || 0,
+    label: document.getElementById('x-list-bookmark').getAttribute('aria-label'),
+  }));
+  check(S, 'Save presses the bookmark on a post in the list', saved.mark === 'save' && saved.presses === 1 && saved.label === 'Remove bookmark', JSON.stringify(saved));
+
+  await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(500);
+  const again = await page.evaluate(() => window.__saves || 0);
+  check(S, 'a post already bookmarked is not pressed again', again === 1, String(again));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 async function suiteTabLoop(browser, tag) {
   const S = `${tag} x tab loop`;
   const { context, page, errors } = await newPage(browser, { before: ['window.__resetTabsOnClick = true;'] });
@@ -211,6 +269,7 @@ async function suiteTabLoop(browser, tag) {
     try {
       await suiteX(browser, tag);
       await suitePaged(browser, tag);
+      await suitePagedList(browser, tag);
       await suiteTabLoop(browser, tag);
     } catch (e) {
       check(tag, 'suite crashed', false, e.stack);

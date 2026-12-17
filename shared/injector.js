@@ -244,9 +244,13 @@
 
   function pagedCSS() {
     const on = 'html[' + MODE_ATTR + '="paged"]';
+    const item = on + ' ' + plan.paged.item + ':not([' + HIDDEN_ATTR + '])';
+    // Where a site lays its items out itself and only follows the size of
+    // what is inside them, `stretch` names the part to make a screen tall.
+    const tall = plan.paged.stretch ? item + ' ' + plan.paged.stretch : item;
     return on + ' { scroll-snap-type: y mandatory !important; }\n' +
-      on + ' ' + plan.paged.item + ':not([' + HIDDEN_ATTR + ']) { scroll-snap-align: start !important; ' +
-      'scroll-snap-stop: always !important; min-height: 100vh !important; min-height: 100dvh !important; ' +
+      item + ' { scroll-snap-align: start !important; scroll-snap-stop: always !important; }\n' +
+      tall + ' { min-height: 100vh !important; min-height: 100dvh !important; ' +
       'box-sizing: border-box !important; }';
   }
 
