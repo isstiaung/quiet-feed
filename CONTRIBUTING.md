@@ -103,7 +103,8 @@ Off by default; what it does and sends is in the README under "Privacy".
 
 - The logic is in `mobile/src/utils/report/` and is tested without a phone
   (`tests/report.test.js`, with a pretend server). `mobile/src/report.ts`
-  joins it to the phone's storage.
+  joins it to the phone's storage, and `mobile/src/backgroundSend.ts` to
+  Android's background scheduler.
 - The collector that runs inside the pages is Rot Report's, not ours. It is
   copied into `mobile/vendor/rot-report/` with
   `node scripts/update-rot-report.js <path to the info-diet repo>`, then

@@ -96,6 +96,7 @@ export class Reporter {
   private backoffUntil = 0;
   private syncing: Promise<void> | null = null;
   private snapshot: ReportState | null = null;
+  private loading: Promise<void> | null = null;
 
   constructor(private deps: ReporterDeps) {
     this.p = this.blank();
@@ -108,7 +109,17 @@ export class Reporter {
     };
   }
 
-  /** Reads what was saved. Safe to call once at start-up. */
+  /**
+   * Reads what was saved, once. The app and the background job both call
+   * this; whichever comes second waits for the first and reads nothing
+   * again, so records taken in since are not overwritten.
+   */
+  ensureLoaded(): Promise<void> {
+    if (!this.loading) this.loading = this.load();
+    return this.loading;
+  }
+
+  /** Reads what was saved. Call ensureLoaded() instead, except in tests. */
   async load(): Promise<void> {
     try {
       const saved = JSON.parse((await this.deps.state.get()) || 'null');

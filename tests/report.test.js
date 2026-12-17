@@ -19,6 +19,7 @@ const { Reporter, BACKOFF_START_MS, REFRESH_EVERY_MS } = require('./.compiled/ut
 const { ulid, isUlid } = require('./.compiled/utils/report/ulid.js');
 const rot = require('./.compiled/generated/rotReport.js');
 const text = require('./.compiled/utils/report/text.js');
+const background = require('./.compiled/utils/report/background.js');
 const appFilters = require('./.compiled/utils/filters.js');
 
 const report = createReporter();
@@ -283,11 +284,13 @@ async function unitReporter() {
   let { server, stores, clock, reporter, make } = setup();
   await reporter.load();
   check(S, 'starts off', reporter.getState().status === 'off' && reporter.collectorConfig() === null, JSON.stringify(reporter.getState()));
+  check(S, 'no background job while off', background.wantsBackgroundSend(reporter.getState()) === false, '');
   check(S, 'takes nothing from a page while off', reporter.accept(message(visit('v1')), X_ORIGIN) === false, '');
   await reporter.sync(true);
   check(S, 'makes no network call while off', server.calls.length === 0, String(server.calls.length));
 
   await reporter.setEnabled(true);
+  check(S, 'no background job while unpaired', background.wantsBackgroundSend(reporter.getState()) === false, '');
   check(S, 'on but not paired: still nothing collected or sent', reporter.getState().status === 'unpaired' && reporter.collectorConfig() === null && server.calls.length === 0, JSON.stringify(reporter.getState()));
   check(S, 'a bad address is caught before any call', (await reporter.pair('http://rot.test', 'ABCDE-12345')) === 'bad_server' && (await reporter.pair('rot.test', 'nope')) === 'bad_code_format' && server.calls.length === 0, '');
   check(S, 'a wrong code doesn\'t pair', (await reporter.pair('rot.test', 'ZZZZZ-00000')) === 'bad_code' && reporter.getState().status === 'unpaired', '');
@@ -375,6 +378,15 @@ async function unitReporter() {
   check(S, 'a definition that weakens privacy is never used', again.collectorConfig().definitions.find(d => d.id === 'x') === BUNDLED.x, '');
   server.files = {};
 
+  // The app and the background job share one load.
+  const shared = make();
+  await Promise.all([shared.ensureLoaded(), shared.ensureLoaded()]);
+  const kept = shared.getState().waiting;
+  shared.accept(message(visit('v8b', { device_id: DEV, started_at: clock.now + 1 })), X_ORIGIN);
+  await shared.ensureLoaded();
+  check(S, 'a second load doesn\'t overwrite records taken in since the first', shared.getState().waiting === kept + 1, `${kept} -> ${shared.getState().waiting}`);
+  check(S, 'the background job is wanted while reporting is ready', background.wantsBackgroundSend(shared.getState()) === true, shared.getState().status);
+
   // Off deletes what is waiting and goes quiet.
   again.accept(message(visit('v9', { device_id: DEV, started_at: clock.now + 1 })), X_ORIGIN);
   n = server.calls.length;
@@ -392,6 +404,7 @@ async function unitReporter() {
   n = server.calls.length;
   await again.sync(true);
   check(S, 'a refused token stops sending and asks to pair again', again.getState().status === 'repair' && server.calls.length === n, JSON.stringify(again.getState()));
+  check(S, 'no background job while the phone needs pairing again', background.wantsBackgroundSend(again.getState()) === false, '');
 
   await again.disconnect();
   check(S, 'Disconnect removes the token, the waiting records and the server\'s settings', stores.token.value === null && stores.records.value === null && again.getState().status === 'off' && again.collectorConfig() === null && !/tombstones|2026\.12\.18/.test(stores.state.value), stores.state.value);

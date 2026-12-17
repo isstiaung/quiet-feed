@@ -32,5 +32,6 @@ execFileSync(tsc, [
   'src/utils/report/reporter.ts',
   'src/utils/report/collectorBridge.ts',
   'src/utils/report/text.ts',
+  'src/utils/report/background.ts',
 ], { cwd: mobile, stdio: 'inherit' });
 console.log('compiled mobile helpers to tests/.compiled');
