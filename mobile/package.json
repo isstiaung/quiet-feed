@@ -11,7 +11,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "prebuild:android": "node ../scripts/sync-shared.js",
-    "build:android": "eas build --profile preview:local --platform android --local",
+    "build:android": "expo prebuild --platform android --no-install && cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a",
     "sync-shared": "node ../scripts/sync-shared.js",
     "check-shared": "node ../scripts/sync-shared.js --check",
     "typecheck": "tsc --noEmit"
