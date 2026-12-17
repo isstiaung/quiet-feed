@@ -204,7 +204,7 @@ async function suitePagedList(browser, tag) {
   await page.waitForFunction(() => document.getElementById('li-2').getBoundingClientRect().height >= window.innerHeight, null, { timeout: 4000 }).catch(() => {});
   await page.waitForTimeout(200);
   const layout = await page.evaluate(() => {
-    const items = Array.from(document.querySelectorAll('#x-list > li'));
+    const items = Array.from(document.querySelectorAll('#x-list > li')).filter(li => li.querySelector('article') && li.getClientRects().length);
     return {
       mode: window.__INSTA_INJECTOR.inspect().feedMode,
       viewport: window.innerHeight,
@@ -238,9 +238,9 @@ async function suitePagedList(browser, tag) {
   const saved = await page.evaluate(() => ({
     mark: document.getElementById('li-1').getAttribute('data-ind-action'),
     presses: window.__saves || 0,
-    label: document.getElementById('x-list-bookmark').getAttribute('aria-label'),
+    label: document.getElementById('x-list-bookmark').getAttribute('aria-pressed'),
   }));
-  check(S, 'Save presses the bookmark on a post in the list', saved.mark === 'save' && saved.presses === 1 && saved.label === 'Remove bookmark', JSON.stringify(saved));
+  check(S, 'Save presses the bookmark on a post in the list', saved.mark === 'save' && saved.presses === 1 && saved.label === 'true', JSON.stringify(saved));
 
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
   await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
@@ -248,6 +248,43 @@ async function suitePagedList(browser, tag) {
   await page.waitForTimeout(500);
   const again = await page.evaluate(() => window.__saves || 0);
   check(S, 'a post already bookmarked is not pressed again', again === 1, String(again));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+// The other filters on the list timeline: tabs, ads, suggestions, trends,
+// Grok and Premium, counts.
+async function suiteList(browser, tag) {
+  const S = `${tag} x list`;
+  const { context, page, errors } = await newPage(browser, { before: ['window.__listTimeline = true;'] });
+  await gotoSafe(page, `${X}/home`);
+  check(S, 'Following is picked when a tab carries its name twice', await page.evaluate(() =>
+    document.getElementById('x-tab-following').getAttribute('aria-selected') === 'true'), 'not selected');
+  await expectHidden(S, page, '#x-tab-foryou', true);
+  await expectHidden(S, page, '#x-tab-following', false);
+  await expectHidden(S, page, '#li-ad', true);
+  await expectHidden(S, page, '#li-wtf', true);
+  await expectHidden(S, page, '#li-wtf-more', true);
+  await expectHidden(S, page, '#as-wtf', true);
+  await expectHidden(S, page, '#as-news', true);
+  await expectHidden(S, page, '#as-trends', true);
+  await expectHidden(S, page, '#as-premium', true);
+  await expectHidden(S, page, '#x-dock-grok', true);
+  await expectHidden(S, page, '#x-dock-grok-panel', true);
+  await expectHidden(S, page, '#x-list-explain', true);
+  await expectHidden(S, page, '#x-list-reply-count', true);
+  for (const keep of ['#li-1', '#li-2', '#li-3', '#x-compose', '#as-footer', '#x-list-bookmark'])
+    await expectHidden(S, page, keep, false);
+  const kinds = await page.evaluate(() => ({
+    ad: document.getElementById('li-ad').getAttribute('data-ind-kind'),
+    wtf: document.getElementById('as-wtf').getAttribute('data-ind-kind'),
+  }));
+  check(S, 'hidden items say what kind they were', kinds.ad === 'ad' && kinds.wtf === 'suggested_account', JSON.stringify(kinds));
+
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xAds: false, xWhoToFollow: false, xTrends: false, xGrokPremium: false, xCounts: false, xFollowingTab: false }, {}));
+  await page.waitForTimeout(300);
+  for (const back of ['#li-ad', '#li-wtf', '#as-wtf', '#as-news', '#as-trends', '#as-premium', '#x-dock-grok', '#x-list-explain', '#x-list-reply-count', '#x-tab-foryou'])
+    await expectHidden(S, page, back, false);
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -270,6 +307,7 @@ async function suiteTabLoop(browser, tag) {
       await suiteX(browser, tag);
       await suitePaged(browser, tag);
       await suitePagedList(browser, tag);
+      await suiteList(browser, tag);
       await suiteTabLoop(browser, tag);
     } catch (e) {
       check(tag, 'suite crashed', false, e.stack);

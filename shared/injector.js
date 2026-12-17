@@ -592,7 +592,14 @@
   let tabClicksThisPage = 0;
   function preferTab(tablist, rule) {
     const tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
-    const label = tab => tab.textContent.trim();
+    // A tab may carry its name twice, once for show (aria-hidden) and once
+    // for screen readers. Read the name without the copy that is for show.
+    const label = tab => {
+      if (!tab.querySelector('[aria-hidden="true"]')) return tab.textContent.trim();
+      const copy = tab.cloneNode(true);
+      copy.querySelectorAll('[aria-hidden="true"]').forEach(el => el.remove());
+      return copy.textContent.trim() || tab.textContent.trim();
+    };
     const wanted = tabs.find(tab => label(tab) === rule.selectText);
     const unwanted = tabs.find(tab => label(tab) === rule.hideText);
     if (!wanted || !unwanted) return;

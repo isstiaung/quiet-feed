@@ -13,7 +13,7 @@
     actions: {
       // An X timeline item, or the post itself outside a timeline.
       hideCell(el, rule, api) {
-        api.hide(el.closest('[data-testid="cellInnerDiv"]') || el.closest('article'));
+        api.hide(el.closest('[data-testid="cellInnerDiv"]') || el.closest('main ul > li') || el.closest('article'));
       },
     },
   });

@@ -1,8 +1,15 @@
 /**
  * X (Twitter): what Quiet Feed hides and blocks there.
  *
- * X marks its interface with data-testid attributes, which change far less
- * often than Instagram's markup. Timeline items are
+ * X has two layouts, and each rule below names both where it can.
+ *
+ * The list layout (seen on x.com in a desktop browser, December 2026) has no
+ * data-testid in the timeline. Posts are `main ul > li` items that X places
+ * itself, each holding div[role="article"] and an article. A post's parts
+ * carry ids ending in -author, -time, -text, -counts; buttons are found by
+ * aria-label; the sidebar is an aside of sections.
+ *
+ * The older layout marks everything with data-testid. Timeline items are
  * div[data-testid="cellInnerDiv"] cells; tweets are article elements.
  *
  * The fields are described at the top of shared/registry.js.
@@ -48,6 +55,10 @@
       defaultEnabled: true,
       css: [
         'div[data-testid="cellInnerDiv"]:has([data-testid="placementTracking"])',
+        // List layout: every post's label list names an element whose id ends
+        // in -promoted; only an ad should have that element. Not yet seen on
+        // a real ad.
+        'main ul > li:has([id$="-promoted"])',
       ],
       js: {
         textMatchers: [
@@ -64,6 +75,10 @@
       css: [
         'aside[aria-label="Who to follow"]',
         'div[data-testid="cellInnerDiv"]:has(a[href^="/i/connect_people"])',
+        // List layout: the sidebar box that ends in a "Show more" link to
+        // the suggestions page, and the same in the timeline.
+        'aside section:has(a[href*="/i/connect_people"])',
+        'main ul > li:has(a[href*="/i/connect_people"])',
       ],
       js: {
         textMatchers: [
@@ -72,6 +87,8 @@
         selectors: [
           // Account cards inside the home timeline. Follower lists elsewhere stay.
           { selector: 'div[data-testid="cellInnerDiv"]:has([data-testid="UserCell"])', action: 'hide', path: /^\/home\/?$/ },
+          // List layout: a timeline item with a Follow button and no post in it.
+          { selector: 'main ul > li:has(button[aria-label^="Follow @"]):not(:has(article))', action: 'hide', path: /^\/home\/?$/ },
         ],
       },
     },
@@ -84,6 +101,9 @@
       css: [
         '[data-testid="sidebarColumn"] section:has([data-testid="trend"])',
         '[aria-label="Timeline: Trending now"]',
+        // List layout: the sidebar's news box and its trends box.
+        'aside section:has(a[href*="/i/trending/"])',
+        'aside section:has(a[href*="src=trend_click"])',
       ],
       js: {
         selectors: [
@@ -109,6 +129,12 @@
         'button[aria-label="Grok actions"]',
         'aside[aria-label="Subscribe to Premium"]',
         '[data-testid="sidebarColumn"] div:has(> div > aside[aria-label="Subscribe to Premium"])',
+        // List layout: the sidebar's Premium box, the Grok panel docked at
+        // the bottom, and the Grok button under each post.
+        'aside section:has(a[href*="/i/premium"])',
+        'button[aria-label="Expand Grok"]',
+        '[role="region"][aria-label="Grok"]',
+        'button[aria-label="Explain this post"]',
       ],
     },
     {
@@ -119,6 +145,8 @@
       css: [
         '[role="group"] [data-testid="app-text-transition-container"]',
         '[role="group"] a[href$="/analytics"]',
+        // List layout: the number beside each button under a post.
+        '[role="group"][id$="-counts"] button > span > span',
       ],
       js: {
         selectors: [

@@ -66,26 +66,40 @@
     // test sets window.__listTimeline before the page loads.
     homeList: `
       <div role="tablist" id="x-tabs">
-        <button role="tab" type="button" aria-selected="true" id="x-tab-foryou"><span>For you</span></button>
-        <button role="tab" type="button" aria-selected="false" id="x-tab-following"><span>Following</span></button>
+        <button role="tab" type="button" aria-selected="true" data-pinned-timeline="for-you" id="x-tab-foryou"><span><span aria-hidden="true">For you</span><span><span>For you</span></span></span><span aria-hidden="true"></span></button>
+        <button role="tab" type="button" aria-selected="false" data-pinned-timeline="following" id="x-tab-following"><span><span aria-hidden="true">Following<span><svg width="8" height="8"></svg></span></span><span><span>Following</span></span></span><span aria-hidden="true"></span></button>
       </div>
       <form id="x-compose"><textarea aria-label="What's happening?"></textarea></form>
       <section><h2>Your Home Timeline</h2>
         <ul id="x-list" style="position: relative; width: 100%; margin: 0; padding: 0; list-style: none;">
           <li id="li-1"><div role="article" tabindex="0"><a href="/friend/status/1" tabindex="-1" aria-hidden="true"></a><article role="none">
             <a href="/friend">Friend</a><a href="/friend/status/1">3h</a><div lang="en">hello</div>
-            <div role="group" aria-label="6 replies, 5 reposts, 101 likes, 19 bookmarks">
-              <button type="button" aria-label="6 Replies. Reply">6</button>
-              <button type="button" aria-label="Bookmark" id="x-list-bookmark" onclick="window.__saves = (window.__saves || 0) + 1; this.setAttribute('aria-label', 'Remove bookmark')">b</button>
+            <div role="group" aria-label="6 replies, 5 reposts, 101 likes, 19 bookmarks" id="p1-counts">
+              <button type="button" aria-label="6 Replies. Reply"><span><svg width="8" height="8"></svg><span id="x-list-reply-count"><span><span dir="ltr">6</span></span></span></span></button>
+              <button type="button" aria-label="Explain this post" id="x-list-explain"><span><svg width="8" height="8"></svg></span></button>
+              <button type="button" aria-label="Bookmark" aria-pressed="false" id="x-list-bookmark" onclick="window.__saves = (window.__saves || 0) + 1; this.setAttribute('aria-pressed', 'true')"><span><svg width="8" height="8"></svg></span></button>
               <button type="button" aria-label="Share">s</button>
             </div></article></div></li>
           <li id="li-2"><div role="article" tabindex="0"><a href="/another/status/2" tabindex="-1" aria-hidden="true"></a><article role="none">
             <a href="/another">Another</a><a href="/another/status/2">4h</a><div lang="en">a post that quotes one</div>
             <div><article><a href="/third/status/9">quoted</a></article></div></article></div></li>
+          <li id="li-ad"><div role="article" tabindex="0"><article role="none">
+            <span id="pa-promoted">Ad</span><a href="/brand">Brand</a><div lang="en">buy this</div></article></div></li>
+          <li id="li-wtf"><div><div role="link"><a href="/stranger">stranger</a><button type="button" aria-label="Follow @stranger">Follow</button></div></div></li>
+          <li id="li-wtf-more"><a href="/i/connect_people?user_id=1">Show more</a></li>
           <li id="li-3"><div role="article" tabindex="0"><a href="/third/status/3" tabindex="-1" aria-hidden="true"></a><article role="none">
             <a href="/third">Third</a><a href="/third/status/3">5h</a><div lang="en">third post</div></article></div></li>
         </ul>
-      </section>`,
+      </section>
+      <aside id="x-aside">
+        <section id="as-premium"><div><h2>Subscribe to Premium</h2><p>unlock</p><a href="/i/premium_sign_up">Subscribe</a></div></section>
+        <section id="as-news"><div><h2>Today's News</h2></div><div><a href="/i/trending/123">a story</a></div></section>
+        <section id="as-trends"><div><h2>What's happening</h2></div><div><section><h2>Trending now</h2><ul><li><div role="link"><a href="/search?q=Topic&src=trend_click&vertical=trends" aria-hidden="true"></a><span>Topic</span></div></li></ul></section></div><a href="/explore">Show more</a></section>
+        <section id="as-wtf"><div><h2>Who to follow</h2></div><div><div role="link"><a href="/celebrity">celebrity</a><button type="button" aria-label="Follow @celebrity">Follow</button></div></div><a href="/i/connect_people?user_id=1">Show more</a></section>
+        <nav aria-label="Footer" id="as-footer"><a href="/tos">Terms</a></nav>
+      </aside>
+      <button type="button" aria-label="Expand Grok" id="x-dock-grok">g</button>
+      <div role="region" aria-label="Grok" id="x-dock-grok-panel"></div>`,
     explore: `
       <div id="x-search"><input placeholder="Search"></div>
       <div aria-label="Timeline: Explore">
@@ -123,7 +137,9 @@
     if (!list) return;
     let y = 0;
     for (const li of list.children) {
-      li.style.cssText = 'left: 0px; position: absolute; top: 0px; width: 100%; transform: translateY(' + y + 'px);';
+      // One property at a time, as X's own code does, so a style someone
+      // else put on the item stays.
+      Object.assign(li.style, { left: '0px', position: 'absolute', top: '0px', width: '100%', transform: 'translateY(' + y + 'px)' });
       y += li.offsetHeight;
     }
     list.style.height = y + 'px';
@@ -135,7 +151,7 @@
     const list = document.getElementById('x-list');
     if (!list) return;
     layoutList();
-    listWatch = new ResizeObserver(layoutList);
+    listWatch = new ResizeObserver(() => requestAnimationFrame(layoutList));
     for (const li of list.children) listWatch.observe(li);
   }
 
