@@ -14,7 +14,8 @@ as a zip and the Android app as an APK, or you can build both yourself.
 > uses the names only to say which sites it works with.
 >
 > It only changes what your own screen shows. It doesn't post, like, follow or
-> message, and it never reads your password: you log in on the site's own
+> message (its one button that acts on your account is Save, which presses
+> the site's own bookmark when you tap it), and it never reads your password: you log in on the site's own
 > page. It collects nothing unless you switch on reporting to a server you run
 > yourself (Android app only, off by default; see [Privacy](#privacy)).
 
@@ -41,7 +42,7 @@ Time.
 | Notification Badges | Hides red dots, unread counts and the count in the tab title. |
 | Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | Shows a stop screen after your chosen minutes per day. Messages stay open, and you can take 5 more minutes. |
-| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post, with a Skip button. |
+| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post. Skip moves on; Save presses Instagram's own bookmark on the post, then moves on. |
 
 ### X
 
@@ -56,7 +57,7 @@ Time.
 | Notification Badges | Hides unread counts and the count in the tab title. |
 | Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | A separate daily limit for X, with its own minutes. |
-| One at a Time | Off to start. Shows one post per screen on your home timeline, with a Skip button. |
+| One at a Time | Off to start. Shows one post per screen on your home timeline. Skip moves on; Save presses the post's own bookmark where X shows one, then moves on. |
 
 The extension's popup shows what is happening on the open tab: how many
 things each filter is hiding, and how much of today's time is used.

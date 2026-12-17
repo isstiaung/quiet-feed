@@ -37,7 +37,7 @@ export interface FilterDefinition {
   setting?: FilterSetting;
   block?: FilterBlockRule[];
   kind?: string;
-  paged?: { item: string; path?: RegExp };
+  paged?: { item: string; path?: RegExp; save?: string; saved?: string };
   css?: unknown[];
   js?: unknown;
 }

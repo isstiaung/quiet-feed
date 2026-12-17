@@ -92,6 +92,7 @@
 
   let toastEl = null;
   let skipEl = null;
+  let saveEl = null;
   let toastTimer = null;
   let limitEl = null;
   let limitShown = false;
@@ -265,16 +266,64 @@
     return items.find(el => el.getBoundingClientRect().bottom > middle) || null;
   }
 
-  function skipItem() {
+  // Marks the item on screen with what you did, then moves to the next one.
+  function actOnItem(action, before) {
     if (!pagedOn()) return;
     const items = pagedItems();
     const current = currentItem(items);
     if (!current) return;
-    current.setAttribute(ACTION_ATTR, 'skip');
+    if (before && !before(current)) return;
+    current.setAttribute(ACTION_ATTR, action);
     const next = items[items.indexOf(current) + 1];
     // Past the last loaded item, scroll on so the site loads more.
     if (next) next.scrollIntoView({ block: 'start', behavior: 'smooth' });
     else root.scrollBy({ top: root.innerHeight, behavior: 'smooth' });
+  }
+
+  function skipItem() {
+    actOnItem('skip');
+  }
+
+  // Save presses the site's own save control on the post, exactly as your
+  // finger would, so the post lands in the site's own saved list. A post
+  // that is already saved is left saved.
+  function saveItem() {
+    actOnItem('save', item => {
+      const paged = plan.paged;
+      if (paged.saved && safe(() => item.querySelector(paged.saved))) return true;
+      const control = safe(() => item.querySelector(paged.save));
+      if (!control) {
+        showToast('Couldn\'t find Save on this post');
+        return false;
+      }
+      const button = control.closest('button, [role="button"], a') || control;
+      // A click made here is not a trusted one, so the engine's own click
+      // handler doesn't read it as you opening the post.
+      button.click();
+      return true;
+    });
+  }
+
+  function pagedButton(label, name, right, describe, onPress) {
+    const el = makeEl('button', {
+      position: 'fixed',
+      right: right,
+      bottom: '88px',
+      zIndex: '2147483646',
+      padding: '10px 18px',
+      border: '0',
+      borderRadius: '999px',
+      background: 'rgba(38, 38, 38, 0.94)',
+      color: '#ffffff',
+      font: '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+      boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
+      cursor: 'pointer',
+    }, label);
+    el.type = 'button';
+    el.setAttribute(UI_ATTR, name);
+    el.setAttribute('aria-label', describe);
+    el.addEventListener('click', e => { e.stopPropagation(); onPress(); });
+    return el;
   }
 
   function updateFeedMode() {
@@ -285,27 +334,17 @@
       if (on) html.setAttribute(MODE_ATTR, 'paged');
       else html.removeAttribute(MODE_ATTR);
       if (on && (!skipEl || !skipEl.isConnected)) {
-        skipEl = makeEl('button', {
-          position: 'fixed',
-          right: '16px',
-          bottom: '88px',
-          zIndex: '2147483646',
-          padding: '10px 18px',
-          border: '0',
-          borderRadius: '999px',
-          background: 'rgba(38, 38, 38, 0.94)',
-          color: '#ffffff',
-          font: '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
-          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
-          cursor: 'pointer',
-        }, 'Skip');
-        skipEl.type = 'button';
-        skipEl.setAttribute(UI_ATTR, 'skip');
-        skipEl.setAttribute('aria-label', 'Skip this post');
-        skipEl.addEventListener('click', e => { e.stopPropagation(); skipItem(); });
+        skipEl = pagedButton('Skip', 'skip', '16px', 'Skip this post', skipItem);
         html.appendChild(skipEl);
       }
       if (!on && skipEl) { skipEl.remove(); skipEl = null; }
+      // Save is offered only where the site says how its posts are saved.
+      const canSave = on && !!plan.paged.save;
+      if (canSave && (!saveEl || !saveEl.isConnected)) {
+        saveEl = pagedButton('Save', 'save', '96px', 'Save this post and move on', saveItem);
+        html.appendChild(saveEl);
+      }
+      if (!canSave && saveEl) { saveEl.remove(); saveEl = null; }
     });
   }
 

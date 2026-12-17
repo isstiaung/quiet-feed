@@ -115,6 +115,12 @@ async function suitePaged(browser, tag) {
   check(S, 'the visit is reported as paged', !!v && v.feed_mode === 'paged', JSON.stringify(v));
   const skipped = latest(all, 'item').filter(i => i.action === 'skip');
   check(S, 'a skipped post is reported as skipped', skipped.length === 1, JSON.stringify(latest(all, 'item').map(i => [i.platform_item_id, i.action])));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(900);
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(1200);
+  const savedItems = latest(await records(page), 'item').filter(i => i.action === 'save');
+  check(S, 'a saved post is reported as saved', savedItems.length === 1 && savedItems[0].platform_item_id === '1', JSON.stringify(latest(await records(page), 'item').map(i => [i.platform_item_id, i.action])));
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }

@@ -65,7 +65,7 @@ __INSTA_INJECTOR.inspect()
 | `limit.state` | `off`, `exempt`, `counting`, `paused` (tab hidden, or covered in the app), `reached` | `trackUsage`, `showLimit`, `hideLimit`, `setForeground` |
 | `redirects.following`, `redirects.search` | `on`, `tripped` (loop guard gave up for this tab), `unavailable` (no session storage) | `redirectAllowed` |
 | `redirectedFrom` | `null`, or the path the engine moved you from (`/reels/`), or `tab:<name>` for a tab it switched away from. Also on the page as `<html data-ind-redirected-from>` | `noteRedirect`, `applyRedirectMark`, `preferTab` |
-| `feedMode` | `normal`, `paged` (one item per screen). Also on the page as `<html data-ind-feed-mode="paged">`; an item you act on gets `data-ind-action="skip"` or `"open"` | `updateFeedMode`, `skipItem`, `onClick` |
+| `feedMode` | `normal`, `paged` (one item per screen). Also on the page as `<html data-ind-feed-mode="paged">`; an item you act on gets `data-ind-action="skip"`, `"save"` or `"open"` | `updateFeedMode`, `skipItem`, `saveItem`, `onClick` |
 | `layout` | `narrow`, `wide` | `onResize` |
 | `filters[id]` | `enabled`, and `hidden`, the number of things it hides right now | `updateFilters`, every pass |
 

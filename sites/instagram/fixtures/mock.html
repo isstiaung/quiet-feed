@@ -49,9 +49,10 @@
           <video id="feed-video" muted playsinline></video>
           <section><a href="/p/abc/liked_by/"><span id="likes">1,234 likes</span></a></section>
           <div><a href="/p/abc/comments/"><span id="comments">View all 245 comments</span></a></div>
+          <div role="button" id="save-normal" onclick="window.__saves = (window.__saves || 0) + 1; this.firstElementChild.setAttribute('aria-label', 'Remove')"><svg aria-label="Save" width="24" height="24"></svg></div>
         </article></div>
         <div><article id="post-sponsored"><header><span>brand</span><span>Sponsored</span></header></article></div>
-        <div><article id="post-caption-sponsored"><p>This trip was not sponsored by anyone</p></article></div>
+        <div><article id="post-caption-sponsored"><p>This trip was not sponsored by anyone</p><div role="button" id="save-caption" onclick="window.__unsaves = (window.__unsaves || 0) + 1"><svg aria-label="Remove" width="24" height="24"></svg></div></article></div>
         <div><article id="post-spanish-ad"><header><span>marca</span><span>Publicidad</span></header></article></div>
         <div><article id="post-suggested"><header><span>stranger</span><span>Suggested for you</span></header></article></div>
         <div><article id="post-after-suggested"><p>Friend post after a suggestion</p></article></div>

@@ -41,8 +41,12 @@
  *                    below): 'ad', 'reel', 'suggested_post' and so on.
  *                    Leave it out for filters that hide navigation, counts
  *                    or badges.
- *   paged            { item, path? } for a "one at a time" filter: the selector
- *                    for one feed item, and the paths the mode applies on.
+ *   paged            { item, path?, save?, saved? } for a "one at a time"
+ *                    filter: the selector for one feed item, and the paths
+ *                    the mode applies on. `save` is the site's own save
+ *                    control inside an item, which the Save button presses;
+ *                    `saved` matches inside an item that is saved already.
+ *                    Without `save` there is no Save button.
  *
  * Rules in js.selectors and js.textMatchers may also take `path`, a RegExp
  * the page's pathname must match for the rule to act. Their `action` is one
@@ -422,10 +426,16 @@
     {
       id: 'pagedFeed',
       label: 'One at a Time',
-      description: 'Show one post per screen on your feed, with a Skip button',
+      description: 'Show one post per screen on your feed, with Skip and Save buttons',
       defaultEnabled: false,
       // A post in the feed. Only on the home feed, not on profiles or posts.
-      paged: { item: 'main article', path: /^\/$/ },
+      paged: {
+        item: 'main article',
+        path: /^\/$/,
+        // The bookmark under a post; its label changes once the post is saved.
+        save: 'svg[aria-label="Save"]',
+        saved: 'svg[aria-label="Remove"]',
+      },
     },
 
     ],
@@ -678,10 +688,16 @@
     {
       id: 'xPagedFeed',
       label: 'One at a Time',
-      description: 'Show one post per screen on your home timeline, with a Skip button',
+      description: 'Show one post per screen on your home timeline, with Skip and Save buttons',
       defaultEnabled: false,
       // A timeline cell that holds a post. Only on the home timeline.
-      paged: { item: 'div[data-testid="cellInnerDiv"]:has(article)', path: /^\/home\/?$/ },
+      paged: {
+        item: 'div[data-testid="cellInnerDiv"]:has(article)',
+        path: /^\/home\/?$/,
+        // The bookmark under a post, where X shows one.
+        save: '[data-testid="bookmark"]',
+        saved: '[data-testid="removeBookmark"]',
+      },
     },
     ],
   });

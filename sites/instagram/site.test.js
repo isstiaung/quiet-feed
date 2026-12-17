@@ -316,6 +316,33 @@ async function suitePaged(browser, tag) {
   }), layout.ids);
   check(S, 'Skip marks the post and moves to the next one', skipped.first === 'skip' && skipped.second === null && Math.abs(skipped.top) < 3, JSON.stringify(skipped));
 
+  // Save: back on the first post, which has the site's bookmark.
+  await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  check(S, 'a Save button sits beside Skip', await page.evaluate(() => { const b = document.querySelector('[data-ind-ui="save"]'); return !!b && b.textContent === 'Save'; }), '');
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForFunction(id => Math.abs(document.getElementById(id).getBoundingClientRect().top) < 3, layout.ids[1], { timeout: 4000 }).catch(() => {});
+  let saved = await page.evaluate(ids => ({
+    mark: document.getElementById(ids[0]).getAttribute('data-ind-action'),
+    presses: window.__saves || 0,
+    label: document.querySelector('#save-normal svg').getAttribute('aria-label'),
+    top: Math.round(document.getElementById(ids[1]).getBoundingClientRect().top),
+  }), layout.ids);
+  check(S, 'Save presses the site\'s own bookmark once, marks the post and moves on', saved.mark === 'save' && saved.presses === 1 && saved.label === 'Remove' && Math.abs(saved.top) < 3, JSON.stringify(saved));
+  // The second post is already saved: Save must not press its bookmark, which would unsave it.
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(600);
+  saved = await page.evaluate(ids => ({ mark: document.getElementById(ids[1]).getAttribute('data-ind-action'), unsaves: window.__unsaves || 0 }), layout.ids);
+  check(S, 'a post that is already saved stays saved', saved.mark === 'save' && saved.unsaves === 0, JSON.stringify(saved));
+  // The third post has no bookmark at all.
+  await page.waitForFunction(id => Math.abs(document.getElementById(id).getBoundingClientRect().top) < 3, layout.ids[2], { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(400);
+  const none = await page.evaluate(ids => ({ mark: document.getElementById(ids[2]).getAttribute('data-ind-action'), top: Math.round(document.getElementById(ids[2]).getBoundingClientRect().top) }), layout.ids);
+  check(S, 'a post with no bookmark is not marked saved, and you stay on it', none.mark === null && Math.abs(none.top) < 3 && /Save/.test(await toast(page) || ''), JSON.stringify(none) + ' ' + await toast(page));
+  await page.evaluate(ids => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById(ids[1]).scrollIntoView({ block: 'start' }); }, layout.ids);
+  await page.waitForTimeout(300);
+
   await page.evaluate(id => {
     const a = document.createElement('a'); a.href = '/p/abc/'; a.id = 'paged-link'; a.textContent = 'open';
     // The engine marks the post before the page's own router sees the click.
