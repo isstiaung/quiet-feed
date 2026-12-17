@@ -42,6 +42,7 @@
   const FROM_ATTR = 'data-ind-redirected-from';
   const MODE_ATTR = 'data-ind-feed-mode';
   const ACTION_ATTR = 'data-ind-action';
+  const UNCLIP_ATTR = 'data-ind-unclip';
   const NARROW_QUERY = '(max-width: 767px)';
   const GESTURE_WINDOW_MS = 3000;
   const MAX_TEXT_LENGTH = 80;
@@ -251,7 +252,32 @@
     return on + ' { scroll-snap-type: y mandatory !important; }\n' +
       item + ' { scroll-snap-align: start !important; scroll-snap-stop: always !important; }\n' +
       tall + ' { min-height: 100vh !important; min-height: 100dvh !important; ' +
-      'box-sizing: border-box !important; }';
+      'box-sizing: border-box !important; }\n' +
+      on + ' [' + UNCLIP_ATTR + '] { overflow: clip !important; }';
+  }
+
+  // Scrolling can only rest on an item if nothing between the item and the
+  // page is a scrolling box of its own. A box with overflow: hidden is one,
+  // even though it never scrolls, and with one in the way the items stop
+  // counting and the page can't rest on them. Such boxes are switched to
+  // overflow: clip, which cuts off the same content without being a
+  // scrolling box. A box that really scrolls is left alone.
+  let unclippedFor = null;
+  function unclipFeed() {
+    if (!pagedOn()) return;
+    const first = safe(() => document.querySelector(plan.paged.item));
+    const parent = first && first.parentElement;
+    if (!parent || parent === unclippedFor) return;
+    unclippedFor = parent;
+    for (let p = parent; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.hasAttribute(UNCLIP_ATTR)) continue;
+      const style = getComputedStyle(p);
+      const cuts = v => v === 'hidden';
+      const scrolls = v => v === 'auto' || v === 'scroll';
+      if ((cuts(style.overflowY) || cuts(style.overflowX)) && !scrolls(style.overflowY) && !scrolls(style.overflowX)) {
+        p.setAttribute(UNCLIP_ATTR, '');
+      }
+    }
   }
 
   function pagedOn() {
@@ -356,6 +382,11 @@
         html.appendChild(feedTopEl);
       }
       if (!on && feedTopEl) { feedTopEl.remove(); feedTopEl = null; }
+      if (on) unclipFeed();
+      else {
+        unclippedFor = null;
+        document.querySelectorAll('[' + UNCLIP_ATTR + ']').forEach(el => el.removeAttribute(UNCLIP_ATTR));
+      }
       // Save is offered only where the site says how its posts are saved.
       const canSave = on && !!plan.paged.save;
       if (canSave && (!saveEl || !saveEl.isConnected)) {
@@ -592,7 +623,14 @@
   let tabClicksThisPage = 0;
   function preferTab(tablist, rule) {
     const tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
-    const label = tab => tab.textContent.trim();
+    // A tab may carry its name twice, once for show (aria-hidden) and once
+    // for screen readers. Read the name without the copy that is for show.
+    const label = tab => {
+      if (!tab.querySelector('[aria-hidden="true"]')) return tab.textContent.trim();
+      const copy = tab.cloneNode(true);
+      copy.querySelectorAll('[aria-hidden="true"]').forEach(el => el.remove());
+      return copy.textContent.trim() || tab.textContent.trim();
+    };
     const wanted = tabs.find(tab => label(tab) === rule.selectText);
     const unwanted = tabs.find(tab => label(tab) === rule.hideText);
     if (!wanted || !unwanted) return;
@@ -766,6 +804,7 @@
         fullPassPending = false;
         pending.clear();
         fullPass();
+        unclipFeed();
         return;
       }
       const roots = new Set();
@@ -781,6 +820,7 @@
       pending.clear();
       roots.forEach(processRoot);
       applyCutoffs();
+      unclipFeed();
     });
   }
 
