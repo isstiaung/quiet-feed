@@ -16,3 +16,6 @@ daily limit.
   scroll; the mode stretches each cell that holds a post to a full screen and
   relies on X measuring the cell again. If the timeline overlaps or jumps,
   that assumption is wrong.
+  Save presses `[data-testid="bookmark"]` inside the post. X doesn't always
+  show a bookmark under a post (on a phone it can sit in the share menu);
+  then Save says it couldn't find one and stays on the post.

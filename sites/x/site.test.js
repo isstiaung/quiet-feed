@@ -170,6 +170,22 @@ async function suitePaged(browser, tag) {
   }));
   check(S, 'Skip marks the post and moves to the next one', skipped.first === 'skip' && skipped.second === null && Math.abs(skipped.top) < 3, JSON.stringify(skipped));
 
+  await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForFunction(() => Math.abs(document.getElementById('cell-normal-2').getBoundingClientRect().top) < 3, null, { timeout: 4000 }).catch(() => {});
+  const saved = await page.evaluate(() => ({
+    mark: document.getElementById('cell-normal').getAttribute('data-ind-action'),
+    presses: window.__saves || 0,
+    now: document.getElementById('x-bookmark').getAttribute('data-testid'),
+    top: Math.round(document.getElementById('cell-normal-2').getBoundingClientRect().top),
+  }));
+  check(S, 'Save presses the post\'s own bookmark, marks the cell and moves on', saved.mark === 'save' && saved.presses === 1 && saved.now === 'removeBookmark' && Math.abs(saved.top) < 3, JSON.stringify(saved));
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(400);
+  const none = await page.evaluate(() => document.getElementById('cell-normal-2').getAttribute('data-ind-action'));
+  check(S, 'a post with no bookmark is not marked saved', none === null, String(none));
+
   await gotoSafe(page, `${X}/friend`);
   await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: true }, {}));
   m = await mode();

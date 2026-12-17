@@ -277,10 +277,16 @@
     {
       id: 'pagedFeed',
       label: 'One at a Time',
-      description: 'Show one post per screen on your feed, with a Skip button',
+      description: 'Show one post per screen on your feed, with Skip and Save buttons',
       defaultEnabled: false,
       // A post in the feed. Only on the home feed, not on profiles or posts.
-      paged: { item: 'main article', path: /^\/$/ },
+      paged: {
+        item: 'main article',
+        path: /^\/$/,
+        // The bookmark under a post; its label changes once the post is saved.
+        save: 'svg[aria-label="Save"]',
+        saved: 'svg[aria-label="Remove"]',
+      },
     },
 
     ],

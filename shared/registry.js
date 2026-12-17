@@ -39,8 +39,12 @@
  *                    below): 'ad', 'reel', 'suggested_post' and so on.
  *                    Leave it out for filters that hide navigation, counts
  *                    or badges.
- *   paged            { item, path? } for a "one at a time" filter: the selector
- *                    for one feed item, and the paths the mode applies on.
+ *   paged            { item, path?, save?, saved? } for a "one at a time"
+ *                    filter: the selector for one feed item, and the paths
+ *                    the mode applies on. `save` is the site's own save
+ *                    control inside an item, which the Save button presses;
+ *                    `saved` matches inside an item that is saved already.
+ *                    Without `save` there is no Save button.
  *
  * Rules in js.selectors and js.textMatchers may also take `path`, a RegExp
  * the page's pathname must match for the rule to act. Their `action` is one

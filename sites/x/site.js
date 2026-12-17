@@ -173,10 +173,16 @@
     {
       id: 'xPagedFeed',
       label: 'One at a Time',
-      description: 'Show one post per screen on your home timeline, with a Skip button',
+      description: 'Show one post per screen on your home timeline, with Skip and Save buttons',
       defaultEnabled: false,
       // A timeline cell that holds a post. Only on the home timeline.
-      paged: { item: 'div[data-testid="cellInnerDiv"]:has(article)', path: /^\/home\/?$/ },
+      paged: {
+        item: 'div[data-testid="cellInnerDiv"]:has(article)',
+        path: /^\/home\/?$/,
+        // The bookmark under a post, where X shows one.
+        save: '[data-testid="bookmark"]',
+        saved: '[data-testid="removeBookmark"]',
+      },
     },
     ],
   });
