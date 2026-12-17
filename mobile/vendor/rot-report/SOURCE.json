@@ -1,8 +1,8 @@
 {
-  "commit": "b96f5e6",
+  "commit": "fc7f730",
   "sha256": {
-    "collector.iife.js": "ef6a458bc995eb551eb5cdf26658783480ba4601aff46a86944da41e01e44a58",
-    "x.site.json": "824e2a434d618da439fa5712441104519a64d42d76bd6d96b2ff310c04ae57f4",
+    "collector.iife.js": "8385b3da7ba6ad1be21473b6e24f1b0c4044b1b5d9ed0c4e8e162f0a0aee5e25",
+    "x.site.json": "3c786888b6bdaaa16f54b9afd51843dc1fe51cb8cf98bc8d0e37cc722a81be9e",
     "instagram.site.json": "1275016b43e11febf04879a628520a4bd9c3033e212cfae9797fd082073cf1a7",
     "definitions-public-key.txt": "82ab9b0bb9ba7a2921c9fb544b883863e07f861cd6a874c763c5ecda706d5f63",
     "definitions-public-key-next.txt": "0c142d97fe284d6c18f82889c9664e13f739bc243aca46a021a66860266571a8"
