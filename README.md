@@ -179,6 +179,9 @@ How it is kept safe:
   storage. It can only send; it can't read anything back from your server.
   The code that runs inside the sites' pages is never given it.
 - Only https addresses are accepted.
+- Records are sent while the app is open, and by a background job about
+  every 30 minutes while there is something to do. The job exists only while
+  reporting is on and paired.
 - Switching off deletes whatever was still waiting to be sent. Disconnect
   also removes the pairing.
 - Your server can update the rules for reading a site's layout. The app only

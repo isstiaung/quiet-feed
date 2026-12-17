@@ -7,6 +7,7 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import { EnabledMap, SettingsMap } from './src/utils/filters';
 import { loadFilters, loadSettings, saveFilters, saveSettings } from './src/utils/storage';
 import { reporter } from './src/report';
+import { matchBackgroundSend } from './src/backgroundSend';
 
 /** How often waiting records are sent while the app is open. */
 const SYNC_EVERY_MS = 5 * 60_000;
@@ -30,7 +31,7 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([loadFilters(), loadSettings(), reporter.load()]).then(([enabledMap, settings]) => {
+    Promise.all([loadFilters(), loadSettings(), reporter.ensureLoaded()]).then(([enabledMap, settings]) => {
       if (!cancelled) setConfig({ enabledMap, settings });
     });
     return () => {
@@ -45,6 +46,9 @@ export default function App() {
   useEffect(() => {
     if (!config) return;
     void reporter.sync();
+    // The background job exists only while reporting is on and paired.
+    void matchBackgroundSend();
+    const unsubscribe = reporter.subscribe(() => void matchBackgroundSend());
     const sync = setInterval(() => void reporter.sync(), SYNC_EVERY_MS);
     const save = setInterval(() => void reporter.saveRecords(), SAVE_EVERY_MS);
     const subscription = AppState.addEventListener('change', next => {
@@ -60,6 +64,7 @@ export default function App() {
       }
     });
     return () => {
+      unsubscribe();
       clearInterval(sync);
       clearInterval(save);
       subscription.remove();
