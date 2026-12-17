@@ -306,6 +306,18 @@ async function suitePaged(browser, tag) {
   check(S, 'each post fills the screen', layout.heights.length > 1 && layout.heights.every(h => h >= layout.viewport), JSON.stringify(layout));
   check(S, 'hidden posts take no screen', !layout.ids.includes('post-sponsored') && !layout.ids.includes('post-reel'), layout.ids.join(','));
 
+  // What sits above the first post (stories) must stay reachable: the top of
+  // the page is a place scrolling can rest.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(400);
+  const top = await page.evaluate(() => ({
+    y: Math.round(window.scrollY),
+    stories: Math.round(document.getElementById('stories').getBoundingClientRect().top),
+    firstPost: Math.round(document.querySelector('main article').getBoundingClientRect().top),
+    marker: !!document.querySelector('[data-ind-ui="feed-top"]'),
+  }));
+  check(S, 'the top of the feed, above the first post, can be rested on', top.y === 0 && top.stories >= 0 && top.marker, JSON.stringify(top));
+
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.click('[data-ind-ui="skip"]');
   await page.waitForFunction(id => { const el = document.getElementById(id); return el && Math.abs(el.getBoundingClientRect().top) < 3; }, layout.ids[1], { timeout: 4000 }).catch(() => {});
@@ -363,7 +375,7 @@ async function suitePaged(browser, tag) {
   await page.evaluate(() => window.__INSTA_INJECTOR.destroyFilters());
   const after = await page.evaluate(() => ({
     attr: document.documentElement.getAttribute('data-ind-feed-mode'),
-    button: !!document.querySelector('[data-ind-ui="skip"]'),
+    button: !!document.querySelector('[data-ind-ui="skip"]') || !!document.querySelector('[data-ind-ui="feed-top"]'),
     actions: document.querySelectorAll('[data-ind-action]').length,
     snap: getComputedStyle(document.documentElement).scrollSnapType,
   }));

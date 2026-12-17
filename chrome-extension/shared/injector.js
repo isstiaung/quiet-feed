@@ -93,6 +93,7 @@
   let toastEl = null;
   let skipEl = null;
   let saveEl = null;
+  let feedTopEl = null;
   let toastTimer = null;
   let limitEl = null;
   let limitShown = false;
@@ -338,6 +339,19 @@
         html.appendChild(skipEl);
       }
       if (!on && skipEl) { skipEl.remove(); skipEl = null; }
+      // Scrolling may only rest where the page says it can. Without a resting
+      // place at the very top, whatever a site shows above its first item
+      // (stories, the box you write in) is scrolled past and can't be reached.
+      if (on && (!feedTopEl || !feedTopEl.isConnected)) {
+        feedTopEl = makeEl('div', {
+          position: 'absolute', top: '0', left: '0', width: '1px', height: '1px',
+          pointerEvents: 'none', scrollSnapAlign: 'start',
+        });
+        feedTopEl.setAttribute(UI_ATTR, 'feed-top');
+        feedTopEl.setAttribute('aria-hidden', 'true');
+        html.appendChild(feedTopEl);
+      }
+      if (!on && feedTopEl) { feedTopEl.remove(); feedTopEl = null; }
       // Save is offered only where the site says how its posts are saved.
       const canSave = on && !!plan.paged.save;
       if (canSave && (!saveEl || !saveEl.isConnected)) {
