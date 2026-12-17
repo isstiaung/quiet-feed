@@ -23,9 +23,11 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
-    # The signing key lives in the "release" environment, which only version
-    # tags may use. A trial run from a branch gets no environment, so no key.
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
+    # On a public repository the signing key lives in the "release"
+    # environment, which only version tags may use: a trial run from a branch
+    # gets no environment, so no key. A private repository on a free account
+    # has no environments, and the key is a repository secret there.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private && 'release' || '' }}
     env:
       IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:

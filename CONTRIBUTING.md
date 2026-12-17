@@ -146,17 +146,29 @@ ordinary tests and nothing else. To try the release build without
 publishing, for example after changing the workflow, run it by hand from
 the Actions tab or with `gh workflow run release.yml --ref <your-branch>`.
 
-Once per repository, the Android signing key has to be created and stored
-in the repository's `release` environment, which only version tags can use
-(on a free account the repository has to be public for this):
+Once per repository, the Android signing key has to exist and GitHub needs
+a copy:
 
 ```
-bash scripts/setup-android-signing.sh
+AWS_PROFILE=<profile> AWS_REGION=<region> bash scripts/setup-android-signing.sh
 ```
 
-Keep the keystore file and its password. Android only updates an app with
-one signed by the same key, so losing them means everyone has to uninstall
-and install again.
+Run it in your own terminal. It makes the key with a random password that
+nobody types or sees, keeps both in `~/.config/quiet-feed/signing/` (outside
+the repository), backs them up to a private, versioned, encrypted S3 bucket,
+checks the backup opens and matches, and only then gives GitHub its copy.
+It never makes a second key and never overwrites a backup that differs.
+
+- On a public repository GitHub's copy goes in a `release` environment that
+  only version tags can use. On a private one (free accounts have no
+  environments there) it is a repository secret; after making the repository
+  public, run the script again with `--secrets-only` to move it.
+- `--secrets-only` also refills GitHub from the files on this machine, for
+  example after restoring from the backup. `--verify-only` re-checks the
+  backup.
+- GitHub's copy can't be read back. The folder and the bucket are the only
+  readable copies. Android only updates an app with one signed by the same
+  key, so losing both means everyone has to uninstall and install again.
 
 The extension's `key` in `manifest.json` is a public key that fixes its id.
 Don't change it: a new id makes browsers treat it as a different extension
