@@ -5,7 +5,8 @@
 # Android only installs an update over an app signed with the same key, so
 # every release has to be signed with one key that you keep. This creates
 # that key (or takes one you already have) and stores it in the GitHub
-# repository's secrets, where the release workflow reads it.
+# repository's "release" environment, which only version tags may use and
+# where the release workflow reads it.
 #
 #   bash scripts/setup-android-signing.sh [path/to/keystore]
 #
@@ -42,10 +43,25 @@ else
   echo "Created $KEYSTORE"
 fi
 
+# The environment, limited to tags like v1.2.3. On a free account GitHub only
+# allows environments on public repositories.
+ENVIRONMENT=release
+gh api -X PUT "repos/{owner}/{repo}/environments/$ENVIRONMENT" --input - >/dev/null <<'JSON' \
+  || { echo "Couldn't create the '$ENVIRONMENT' environment. On a free account the repository has to be public first." >&2; exit 1; }
+{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+JSON
+gh api "repos/{owner}/{repo}/environments/$ENVIRONMENT/deployment-branch-policies" -q '.branch_policies[].name' | grep -qx 'v*' \
+  || gh api -X POST "repos/{owner}/{repo}/environments/$ENVIRONMENT/deployment-branch-policies" -f name='v*' -f type=tag >/dev/null
+
 # Sent on standard input, so the values never appear in a command line.
-base64 < "$KEYSTORE" | tr -d '\n' | gh secret set ANDROID_KEYSTORE_BASE64
-printf '%s' "$PASS" | gh secret set ANDROID_KEYSTORE_PASSWORD
-printf '%s' "$ALIAS" | gh secret set ANDROID_KEY_ALIAS
+base64 < "$KEYSTORE" | tr -d '\n' | gh secret set ANDROID_KEYSTORE_BASE64 --env "$ENVIRONMENT"
+printf '%s' "$PASS" | gh secret set ANDROID_KEYSTORE_PASSWORD --env "$ENVIRONMENT"
+printf '%s' "$ALIAS" | gh secret set ANDROID_KEY_ALIAS --env "$ENVIRONMENT"
+
+# Older copies stored for the whole repository are no longer read.
+for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS; do
+  gh secret delete "$name" >/dev/null 2>&1 || true
+done
 
 cat <<DONE
 
