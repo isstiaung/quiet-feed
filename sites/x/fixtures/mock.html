@@ -71,6 +71,8 @@
       </div>
       <form id="x-compose"><textarea aria-label="What's happening?"></textarea></form>
       <section><h2>Your Home Timeline</h2>
+        <!-- X keeps the list inside a box that cuts off what spills out of it. -->
+        <div id="x-list-box" style="position: relative; overflow: hidden;"><div><div style="overflow-anchor: none;">
         <ul id="x-list" style="position: relative; width: 100%; margin: 0; padding: 0; list-style: none;">
           <li id="li-1"><div role="article" tabindex="0"><a href="/friend/status/1" tabindex="-1" aria-hidden="true"></a><article role="none">
             <a href="/friend">Friend</a><a href="/friend/status/1">3h</a><div lang="en">hello</div>
@@ -90,6 +92,7 @@
           <li id="li-3"><div role="article" tabindex="0"><a href="/third/status/3" tabindex="-1" aria-hidden="true"></a><article role="none">
             <a href="/third">Third</a><a href="/third/status/3">5h</a><div lang="en">third post</div></article></div></li>
         </ul>
+        </div></div></div>
       </section>
       <aside id="x-aside">
         <section id="as-premium"><div><h2>Subscribe to Premium</h2><p>unlock</p><a href="/i/premium_sign_up">Subscribe</a></div></section>

@@ -216,6 +216,8 @@ async function suitePagedList(browser, tag) {
   check(S, 'each post in the list fills the screen', layout.mode === 'paged' && layout.heights.length === 3 && layout.heights.every(h => h >= layout.viewport), JSON.stringify(layout));
   check(S, 'the posts do not overlap', layout.tops.every((t, i) => i === 0 || t >= layout.tops[i - 1] + layout.heights[i - 1]), JSON.stringify(layout));
   check(S, 'scrolling rests on each post', layout.align.every(a => /start/.test(a)), JSON.stringify(layout.align));
+  const box = await page.evaluate(() => ({ overflow: getComputedStyle(document.getElementById('x-list-box')).overflowY, mark: document.getElementById('x-list-box').hasAttribute('data-ind-unclip') }));
+  check(S, 'the box around the list no longer stops scrolling from resting on posts', box.overflow === 'clip' && box.mark, JSON.stringify(box));
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(400);
@@ -248,6 +250,9 @@ async function suitePagedList(browser, tag) {
   await page.waitForTimeout(500);
   const again = await page.evaluate(() => window.__saves || 0);
   check(S, 'a post already bookmarked is not pressed again', again === 1, String(again));
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: false }, {}));
+  const off = await page.evaluate(() => ({ overflow: getComputedStyle(document.getElementById('x-list-box')).overflowY, marks: document.querySelectorAll('[data-ind-unclip]').length }));
+  check(S, 'switching it off puts the box back as it was', off.overflow === 'hidden' && off.marks === 0, JSON.stringify(off));
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
