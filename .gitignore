@@ -43,5 +43,6 @@ tests/.output/
 # Page captures from logged-in feeds stay on this machine until the owner
 # says otherwise. The invented mock pages are committed.
 captures/
+sites/*/fixtures/local/
 sites/*/fixtures/desktop-*
 sites/*/fixtures/mobile-*
