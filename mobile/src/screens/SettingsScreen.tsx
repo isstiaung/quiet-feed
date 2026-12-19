@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   SectionList,
   Share,
   StyleSheet,
@@ -168,11 +169,11 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
         </View>
         {/* A fixed height, so the list below doesn't move as the card changes. */}
         <View style={styles.status} accessible={true} accessibilityLiveRegion="polite">
-          <Text style={[styles.statusMain, card.tone === 'warn' && styles.statusWarn]} numberOfLines={1}>
+          <Text style={styles.statusMain}>
             {card.number !== null ? <Text style={styles.statusNumber}>{card.number} </Text> : null}
             {card.main}
           </Text>
-          {card.sub ? <Text style={styles.statusSub} numberOfLines={2}>{card.sub}</Text> : null}
+          {card.sub ? <Text style={styles.statusSub}>{card.sub}</Text> : null}
           {card.share !== null ? (
             <View style={styles.meter}>
               <View style={[styles.meterFill, card.tone === 'warn' && styles.meterFillWarn, { width: `${Math.round(card.share * 100)}%` }]} />
@@ -180,6 +181,9 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
           ) : null}
         </View>
       </View>
+      {/* Makes room for the keyboard, which would otherwise cover the
+          pairing fields at the end of the list. */}
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
       <SectionList
         ref={list}
         sections={sections}
@@ -233,6 +237,7 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
           </View>
         }
       />
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -241,6 +246,9 @@ const makeStyles = (t: Theme) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: t.bg,
+  },
+  fill: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',
@@ -283,7 +291,7 @@ const makeStyles = (t: Theme) => StyleSheet.create({
   },
   tab: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 21,
@@ -299,8 +307,11 @@ const makeStyles = (t: Theme) => StyleSheet.create({
   tabTextActive: {
     color: t.onAccent,
   },
+  // Tall enough for its fullest content at the usual text size, so the
+  // list below doesn't move as the card changes; it grows with larger text.
   status: {
-    height: 76,
+    minHeight: 76,
+    paddingVertical: 8,
     marginTop: 12,
     paddingHorizontal: 14,
     justifyContent: 'center',
@@ -315,9 +326,6 @@ const makeStyles = (t: Theme) => StyleSheet.create({
   statusNumber: {
     fontSize: 22,
     fontWeight: '700',
-    color: t.text,
-  },
-  statusWarn: {
     color: t.text,
   },
   statusSub: {
@@ -424,7 +432,7 @@ const makeStyles = (t: Theme) => StyleSheet.create({
   },
   chip: {
     minWidth: 48,
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,

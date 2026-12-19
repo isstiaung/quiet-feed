@@ -76,11 +76,40 @@ export interface PageState {
   hiddenTotal: number;
   hidden: Record<string, number>;
   limit: { state: string; usedSeconds: number; allowedSeconds: number };
-  /** The whole snapshot as the page gave it, for "Share diagnostics". */
+  /**
+   * The snapshot for "Share diagnostics": its numbers, true/false values and
+   * short texts, and nothing else (see `plain`).
+   */
   raw: unknown;
 }
 
 const MAX_STATE_CHARS = 200_000;
+
+/**
+ * A copy of what a page posted that is safe to hand on: numbers, booleans,
+ * null and short strings, in objects and lists of limited depth and size.
+ * A page can post anything, and "Share diagnostics" sends this out of the app.
+ */
+function plain(value: unknown, depth: number, budget: { left: number }): unknown {
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return isFinite(value) ? value : null;
+  if (typeof value === 'string') return value.length > 200 ? value.slice(0, 200) + '…' : value;
+  if (typeof value !== 'object' || depth <= 0) return null;
+  if (Array.isArray(value)) {
+    const list: unknown[] = [];
+    for (const entry of value) {
+      if (budget.left-- <= 0) break;
+      list.push(plain(entry, depth - 1, budget));
+    }
+    return list;
+  }
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(value as object)) {
+    if (budget.left-- <= 0) break;
+    copy[key.slice(0, 60)] = plain((value as Record<string, unknown>)[key], depth - 1, budget);
+  }
+  return copy;
+}
 
 function count(value: unknown): number {
   return typeof value === 'number' && isFinite(value) && value >= 0 ? Math.min(Math.floor(value), 1_000_000) : 0;
@@ -88,9 +117,9 @@ function count(value: unknown): number {
 
 /**
  * Reads a page's answer to the state script. A page can post anything it
- * likes, so this takes only numbers and known filter names from it, and only
- * for the site that WebView belongs to. Null for anything else, including
- * the collector's own messages.
+ * likes, so what the screen shows is only numbers for known filter names,
+ * and only for the site that WebView belongs to; what can be shared is a
+ * trimmed copy. Null for anything else, including the collector's messages.
  */
 export function readState(data: string, siteId: string): PageState | null {
   if (typeof data !== 'string' || data.length > MAX_STATE_CHARS) return null;
@@ -121,7 +150,7 @@ export function readState(data: string, siteId: string): PageState | null {
     hiddenTotal: count(snapshot.hiddenTotal),
     hidden,
     limit: { state: limitState, usedSeconds: count(limit.usedSeconds), allowedSeconds: count(limit.allowedSeconds) },
-    raw: state,
+    raw: plain(state, 6, { left: 600 }),
   };
 }
 
@@ -175,7 +204,7 @@ export function statusCard(siteId: string, opened: boolean, state: PageState | n
       tone: 'idle',
       number: null,
       main: `${label} settings`,
-      sub: `Nothing to count yet. It shows once a ${label} page has loaded.`,
+      sub: `Nothing to count yet. It shows once ${label} has loaded a page.`,
       share: null,
     };
   }

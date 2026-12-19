@@ -31,15 +31,20 @@ const token: KeyValueStore = {
 // In the cache folder, which Android leaves out of cloud backups. The system
 // may clear it when the phone is short of space; unsent records are then lost.
 const recordsFile = () => new File(Paths.cache, 'rot-report-records.json');
+const nextRecordsFile = () => new File(Paths.cache, 'rot-report-records.json.new');
 const records: KeyValueStore = {
   async get() {
     const file = recordsFile();
-    return file.exists ? file.text() : null;
+    if (file.exists) return file.text();
+    // A write cut short between its last two steps leaves only the new file.
+    const next = nextRecordsFile();
+    return next.exists ? next.text() : null;
   },
-  // Written beside the real file and then moved over it, so a write cut
-  // short (the app killed) leaves the last good file, not half of a new one.
+  // Written beside the real file and then moved into its place, so a write
+  // cut short (the app killed) leaves the last good file or the whole new
+  // one, never half of one.
   async set(value) {
-    const next = new File(Paths.cache, 'rot-report-records.json.new');
+    const next = nextRecordsFile();
     if (next.exists) next.delete();
     next.create();
     next.write(value);
@@ -48,8 +53,7 @@ const records: KeyValueStore = {
     next.move(file);
   },
   async remove() {
-    const file = recordsFile();
-    if (file.exists) file.delete();
+    for (const file of [recordsFile(), nextRecordsFile()]) if (file.exists) file.delete();
   },
 };
 

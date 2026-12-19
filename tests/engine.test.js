@@ -205,6 +205,14 @@ function unitChecks() {
     && view.readState('{"rr":1,"kind":"record"}', 'instagram') === null && view.readState('not json', 'instagram') === null && view.readState(say(null), 'instagram') === null
     && view.readState('{"qf":1,"kind":"state","state":' + ' '.repeat(200001) + '{}}', 'instagram') === null, '');
   check(S, 'the collector\'s records are not taken for an answer', view.isStateMessage(say(honest)) && !view.isStateMessage('{"rr":1,"kind":"record","record":{"qf":1}}') && !view.isStateMessage(''), '');
+  // What can be shared from a page's answer is trimmed: a page can post anything.
+  const stuffed = view.readState(say({ ...honest, path: 'p'.repeat(5000), extra: { deep: { deeper: { deepest: { more: { most: { gone: 1 } } } } } }, fn: undefined, list: Array.from({ length: 5000 }, (_, i) => i) }), 'instagram');
+  const sharedText = stuffed ? view.diagnosticsText('1.0.0', stuffed) : '';
+  check(S, 'a shared snapshot is cut to short texts and a bounded size', !!stuffed && stuffed.raw.path.length <= 201 && sharedText.length < 30000 && stuffed.raw.site === 'instagram' && stuffed.raw.hiddenTotal === 3, String(sharedText.length));
+  // Where a link has led the WebView.
+  const away = { 'https://www.youtube.com/watch?v=1': 'www.youtube.com', 'http://news.example': 'news.example', 'https://x.com.evil.example/home': 'x.com.evil.example', 'https://user@EVIL.example:8443/x': 'evil.example',
+    'https://www.instagram.com/p/abc/': null, 'https://x.com/home': null, 'https://help.instagram.com/': null, 'https://l.instagram.com/?u=1': null, 'https://mobile.twitter.com/a': null, 'about:blank': null, '': null };
+  for (const [url, host] of Object.entries(away)) check(S, `off-site host of ${url || '(empty)'}`, mobile.offSiteHost(url) === host, String(mobile.offSiteHost(url)));
   const counting = view.statusCard('instagram', true, read);
   const reached = view.statusCard('instagram', true, view.readState(say({ ...honest, limit: { state: 'reached', usedSeconds: 1900, allowedSeconds: 1800 } }), 'instagram'));
   check(S, 'the card shows the count and today\'s minutes', counting.tone === 'live' && counting.number === '3' && counting.sub === '10 of 30 minutes used today' && Math.abs(counting.share - 1 / 3) < 0.001, JSON.stringify(counting));

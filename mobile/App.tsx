@@ -40,13 +40,20 @@ export default function App() {
     setPageStates(Object.fromEntries(loaded.map(id => [id, null])));
     setScreen('settings');
   }, []);
+  // Closed, the answers are dropped, so a page can't keep the app redrawing.
+  const closeSettings = useCallback(() => {
+    setPageStates({});
+    setScreen('webview');
+  }, []);
   const gotPageState = useCallback((siteId: string, state: PageState) => {
     setPageStates(current => (siteId in current ? { ...current, [siteId]: state } : current));
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([loadFilters(), loadSettings(), reporter.ensureLoaded()]).then(([enabledMap, settings]) => {
+    // Reporting is off unless switched on; trouble reading its saved state
+    // must not keep the app from opening.
+    Promise.all([loadFilters(), loadSettings(), reporter.ensureLoaded().catch(() => undefined)]).then(([enabledMap, settings]) => {
       if (!cancelled) setConfig({ enabledMap, settings });
     });
     return () => {
@@ -71,11 +78,12 @@ export default function App() {
       if (next === 'active') {
         void reporter.sync();
       } else {
-        // The pages get a moment to hand over their last records first.
-        setTimeout(() => {
-          void reporter.saveRecords();
-          void reporter.sync();
-        }, 400);
+        // Saved and sent at once: Android stops this app's timers while it
+        // is in the background, so a delay would wait until you came back.
+        // The pages hand over their last records a moment later; each of
+        // those is saved as it arrives (see WebViewScreen).
+        void reporter.saveRecords();
+        void reporter.sync();
       }
     });
     return () => {
@@ -90,11 +98,11 @@ export default function App() {
   useEffect(() => {
     if (Platform.OS !== 'android' || screen !== 'settings') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setScreen('webview');
+      closeSettings();
       return true;
     });
     return () => subscription.remove();
-  }, [screen]);
+  }, [screen, closeSettings]);
 
   const changeEnabled = useCallback((enabledMap: EnabledMap) => {
     setConfig(current => (current ? { ...current, enabledMap } : current));
@@ -141,7 +149,7 @@ export default function App() {
           site={settingsSite}
           pageStates={pageStates}
           reporter={reporter}
-          onBack={() => setScreen('webview')}
+          onBack={closeSettings}
         />
       ) : null}
     </SafeAreaProvider>

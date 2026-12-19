@@ -36,30 +36,58 @@ function literal(value: unknown): string {
     .split(String.fromCharCode(0x2029)).join('\\u2029');
 }
 
-/**
- * Starts the collector. The WebView runs its scripts twice per page (before
- * and after load); the second run finds the collector and leaves it alone.
- */
-export function buildCollectorScript(config: CollectorConfig, onScreen: boolean): string {
-  // The WebView runs this in every page it loads, and a link can lead off
-  // the sites. Only a page on a host some definition names gets a collector;
-  // anywhere else gets nothing: no device id, no settings, no handle.
+function hostsOf(config: CollectorConfig): string[] {
   const hosts: string[] = [];
   for (const definition of config.definitions) {
     const named = (definition as { hosts?: unknown }).hosts;
     if (Array.isArray(named)) for (const host of named) if (typeof host === 'string' && host) hosts.push(host.toLowerCase());
   }
+  return hosts;
+}
+
+/**
+ * An expression that is true only on an https page whose host is one of
+ * `hosts`, or under one. The WebView runs the app's scripts in every page it
+ * loads, and a link can lead off the sites to a page that has replaced the
+ * language's own functions to pass a check or to read the script that calls
+ * them. So this uses nothing a page can replace: `location` is fixed by the
+ * browser, and the comparison is done with operators alone. It carries
+ * nothing worth reading, and nothing else of a script runs unless it is true.
+ */
+function onSite(hosts: string[]): string {
+  return `(function () {
+    'use strict';
+    try {
+      var hosts = ${literal(hosts)};
+      var here = location.hostname;
+      if (location.protocol !== 'https:' || typeof here !== 'string') return false;
+      for (var i = 0; i < hosts.length; i++) {
+        var host = hosts[i];
+        var at = here.length - host.length;
+        if (at < 0 || (at > 0 && here[at - 1] !== '.')) continue;
+        var same = true;
+        for (var j = 0; j < host.length; j++) { if (here[at + j] !== host[j]) { same = false; break; } }
+        if (same) return true;
+      }
+    } catch (e) {}
+    return false;
+  })()`;
+}
+
+/**
+ * Starts the collector. The WebView runs its scripts twice per page (before
+ * and after load); the second run finds the collector and leaves it alone.
+ */
+export function buildCollectorScript(config: CollectorConfig, onScreen: boolean): string {
+  // Only a page on a host some definition names gets a collector; anywhere
+  // else gets nothing: no device id, no settings, no handle. The check comes
+  // first and alone (see onSite).
   return `
-(function () {
+if (${onSite(hostsOf(config))}) (function () {
+  'use strict';
   try {
     // The engine may load after the collector: each run tells it again.
     if (window.${HANDLE}) { ${saverCall()} return; }
-    var hosts = ${literal(hosts)};
-    var here = String(location.hostname || '').toLowerCase();
-    var onSite = location.protocol === 'https:' && hosts.some(function (host) {
-      return here === host || here.slice(-(host.length + 1)) === '.' + host;
-    });
-    if (!onSite) return;
     var send = function (message) {
       try { window.ReactNativeWebView.postMessage(JSON.stringify(message)); } catch (e) {}
     };
@@ -115,9 +143,12 @@ export function buildCollectorFlushScript(): string {
   return call(`c.flush('pagehide');`);
 }
 
-/** Hands a running collector new settings and definitions. */
+/**
+ * Hands a running collector new settings and definitions. Like the start
+ * script, it does nothing on a page that isn't on one of the sites.
+ */
 export function buildCollectorUpdateScript(config: CollectorConfig): string {
-  return call(`c.updateSettings(${literal(config.settings)}); c.updateDefinitions(${literal(config.definitions)});`);
+  return `if (${onSite(hostsOf(config))}) (function () { 'use strict'; try { var c = window.${HANDLE}; if (c) { c.updateSettings(${literal(config.settings)}); c.updateDefinitions(${literal(config.definitions)}); } } catch (e) {} })(); true;`;
 }
 
 /** Stops collecting on a page that is already open. */

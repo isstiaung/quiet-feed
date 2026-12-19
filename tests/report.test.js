@@ -461,15 +461,15 @@ async function unitReporterHardening() {
   DEV = await pairUp(ctx);
   ctx.reporter.accept(message(visit('old1', { device_id: DEV })), X_ORIGIN);
   await ctx.reporter.saveRecords();
-  const realGet = ctx.stores.token.get;
-  ctx.stores.token.get = async () => { throw new Error('keystore'); };
+  const keptToken = ctx.stores.token.value;
+  ctx.stores.token.value = null;
   let cold = ctx.make();
   await cold.load();
-  check(S, 'a start with an unreadable token leaves no records on disk', cold.getState().status === 'unpaired' && ctx.stores.records.value === null, String(ctx.stores.records.value));
+  check(S, 'a start with the token gone leaves no records on disk', cold.getState().status === 'unpaired' && ctx.stores.records.value === null, String(ctx.stores.records.value));
   ctx.stores.records.value = JSON.stringify([{ record: visit('old2', { device_id: DEV }), addedAt: 1 }]);
   await cold.setEnabled(false);
   check(S, 'switching off removes the records file even when nothing is in memory', ctx.stores.records.value === null, String(ctx.stores.records.value));
-  ctx.stores.token.get = realGet;
+  ctx.stores.token.value = keptToken;
 
   // A call that never answers gives up.
   const hung = client.withTimeout(() => new Promise(() => {}), 30);
@@ -582,6 +582,56 @@ async function unitReporterHardening() {
   ctx.stores.records.set = realRecordsSet;
   await ctx.reporter.saveRecords();
   check(S, 'a failed write of waiting records is tried again', !!ctx.stores.records.value && ctx.stores.records.value.includes('w1'), String(ctx.stores.records.value));
+
+  // Encrypted storage that can't be read for a moment says nothing about
+  // the pairing: the phone stays paired and what is waiting is kept.
+  ctx = setup();
+  DEV = await pairUp(ctx);
+  ctx.reporter.accept(message(visit('k1', { device_id: DEV })), X_ORIGIN);
+  await ctx.reporter.saveRecords();
+  const realTokenGet = ctx.stores.token.get;
+  ctx.stores.token.get = async () => { throw new Error('keystore busy'); };
+  let again = ctx.make();
+  await again.load();
+  await again.sync(true);
+  check(S, 'a failed read of the stored token does not unpair the phone', again.getState().status === 'ready' && !!ctx.stores.records.value && ctx.stores.records.value.includes('k1'), JSON.stringify(again.getState()));
+  ctx.stores.token.get = realTokenGet;
+  ctx.stores.token.value = null;
+  again = ctx.make();
+  await again.load();
+  check(S, 'a token that is really gone does unpair it', again.getState().status === 'unpaired', JSON.stringify(again.getState()));
+
+  // Saved state that can't be checked must not stop the app from opening.
+  ctx = setup();
+  await pairUp(ctx);
+  const broken = JSON.parse(ctx.stores.state.value);
+  broken.definitions = { x: { version: 7, raw: 12 }, instagram: null, made: 'up' };
+  broken.definitionsKeys = [PUBLIC_KEY, STANDBY_KEY].join(',');
+  ctx.stores.state.value = JSON.stringify(broken);
+  again = ctx.make();
+  let threw = false;
+  try { await again.load(); } catch (e) { threw = true; }
+  const usable = again.collectorConfig();
+  check(S, 'damaged stored definitions are dropped, not fatal', !threw && !!usable && usable.definitions.length === Object.keys(BUNDLED).length, `${threw} ${usable && usable.definitions.length}`);
+
+  // Switching off stops a refresh that is already on its way.
+  ctx = setup();
+  await pairUp(ctx);
+  ctx.clock.now += 7 * 3600_000;
+  const callsBefore = ctx.server.calls.length;
+  const serverFetch = ctx.server.fetch;
+  let letGo;
+  const holdGate = new Promise(resolve => { letGo = resolve; });
+  let askedCount = 0;
+  ctx.server.fetch = async (url, init) => { askedCount++; if (askedCount === 1) await holdGate; return serverFetch(url, init); };
+  const reopened = ctx.make();
+  await reopened.load();
+  const inFlight = reopened.sync(true);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await reopened.setEnabled(false);
+  letGo();
+  await inFlight;
+  check(S, 'switching off stops a refresh already on its way', askedCount === 1 && ctx.server.calls.length - callsBefore <= 1, `askedCount=${askedCount} calls=${ctx.server.calls.length - callsBefore}`);
 }
 
 function unitWords() {

@@ -101,3 +101,20 @@ export function isSiteUrl(url: string): boolean {
   const match = /^https:\/\/(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(?:[/?#]|$)/i.exec(url || '');
   return !!match && siteForHost(match[1]) !== null;
 }
+
+/**
+ * The host of an address that is off this app's sites, or null when the
+ * address is on one of them (or on a page under one, such as a help or
+ * login page on its own subdomain) or isn't a web address at all. The app
+ * says where you are when a link has led the WebView somewhere else.
+ */
+export function offSiteHost(url: string): string | null {
+  const match = /^https?:\/\/(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(?:[/?#]|$)/i.exec(url || '');
+  if (!match) return null;
+  const host = match[1].toLowerCase();
+  const labels = host.split('.');
+  for (let i = 0; i + 1 < labels.length; i++) {
+    if (siteForHost(labels.slice(i).join('.')) !== null) return null;
+  }
+  return host;
+}

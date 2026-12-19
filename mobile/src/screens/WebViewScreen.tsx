@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
+  ActivityIndicator,
+  AppState,
   BackHandler,
+  KeyboardAvoidingView,
+  Linking,
   Platform,
   StyleSheet,
   Text,
@@ -16,7 +20,7 @@ import {
   buildToastScript,
   buildUpdateScript,
 } from '../utils/filterBridge';
-import { EnabledMap, SITES, SettingsMap, blockedMessageFor, isSiteUrl, startUrl } from '../utils/filters';
+import { EnabledMap, SITES, SettingsMap, blockedMessageFor, isSiteUrl, offSiteHost, startUrl } from '../utils/filters';
 import { PageState, isStateMessage, readState } from '../utils/settingsView';
 import {
   buildCollectorFlushScript,
@@ -128,10 +132,15 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
           onPress={() => onOpenSettings(activeSite, opened)}
           accessibilityRole="button"
           accessibilityLabel="Filter settings">
-          <Text style={styles.settingsIcon}>&#9881;</Text>
+          {/* The second character asks for the plain glyph, which takes the
+              theme's colour; some phones draw a colour emoji otherwise. */}
+          <Text style={styles.settingsIcon}>{'\u2699\uFE0E'}</Text>
         </TouchableOpacity>
       </View>
-      <View style={styles.body}>
+      {/* The app draws under the system bars, so Android no longer makes
+          room for the keyboard by itself: without this it covers a message
+          box at the bottom of the page. */}
+      <KeyboardAvoidingView style={styles.body} behavior="padding">
         {opened.map(siteId => (
           <SiteWebView
             key={siteId}
@@ -152,7 +161,7 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
             }}
           />
         ))}
-      </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -174,7 +183,10 @@ interface SiteWebViewProps {
 }
 
 function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, collector, reporter, injectScript, registerBack, registerHome }: SiteWebViewProps) {
-  const [styles] = useStyles(makeStyles);
+  const [styles, t] = useStyles(makeStyles);
+  // Where the WebView is when a link has led it off the site: that page's
+  // host and address. Null on the site itself.
+  const [away, setAway] = useState<{ host: string; url: string } | null>(null);
   const webViewRef = useRef<WebView>(null);
   const canGoBack = useRef(false);
   // Changed only to go back to the site's first page: a new source reloads
@@ -245,7 +257,10 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
         if (state) onPageState(siteId, state);
         return;
       }
-      reporter.accept(data, url);
+      const kept = reporter.accept(data, url);
+      // A page hands over its last records as the app is put away. Android
+      // stops this app's timers then, so they are saved as they arrive.
+      if (kept && AppState.currentState !== 'active') void reporter.saveRecords();
     },
     [reporter, siteId, onPageState],
   );
@@ -280,6 +295,17 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
 
   const onNavigationStateChange = (navState: WebViewNavigation) => {
     canGoBack.current = navState.canGoBack;
+    const host = offSiteHost(navState.url);
+    setAway(current => {
+      if (!host) return null;
+      return current && current.url === navState.url ? current : { host, url: navState.url };
+    });
+  };
+
+  const goHome = () => {
+    const uri = startUrl(siteId, config.enabledMap);
+    if (uri === source.uri) webViewRef.current?.injectJavaScript(`location.href = ${JSON.stringify(uri)}; true;`);
+    setSource({ uri });
   };
 
   // Full page loads are checked here. In-app navigation is caught by the
@@ -302,11 +328,37 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
 
   return (
     <View style={[styles.page, !visible && styles.hidden]}>
+      {away ? (
+        // A link led off the site. The filters don't run here, so the app
+        // says where you are and offers the ways out.
+        <View style={styles.away}>
+          <Text style={styles.awayText} numberOfLines={1} accessibilityLiveRegion="polite">
+            {away.host}
+          </Text>
+          <TouchableOpacity style={styles.awayBtn} onPress={() => void Linking.openURL(away.url).catch(() => undefined)} accessibilityRole="button">
+            <Text style={styles.awayBtnText}>Open in browser</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.awayBtn} onPress={goHome} accessibilityRole="button">
+            <Text style={styles.awayBtnText}>Back to {siteLabel}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       <WebView
         key={viewKey}
         ref={webViewRef}
         source={source}
         style={styles.webview}
+        // Every address reaches the check below. With the library's own
+        // list (http and https only), it would hand any other kind of link
+        // straight to another app, the site's own app included.
+        originWhitelist={['*']}
+        // In the theme's colours, so a dark phone doesn't flash white while
+        // a page loads.
+        renderLoading={() => (
+          <View style={styles.loading}>
+            <ActivityIndicator color={t.muted} />
+          </View>
+        )}
         // A link made to open a new window loads here instead, where the
         // checks above see it. Left on, it would load in a window nobody sees.
         setSupportMultipleWindows={false}
@@ -315,14 +367,21 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
         onContentProcessDidTerminate={() => webViewRef.current?.reload()}
         renderError={() => (
           <View style={styles.failed}>
-            <Text style={styles.failedTitle}>Can't reach {siteLabel}</Text>
-            <Text style={styles.failedBody}>Check your connection, then try again.</Text>
+            <Text style={styles.failedTitle}>Can't reach {away ? away.host : siteLabel}</Text>
+            <Text style={styles.failedBody}>
+              {away ? `This link leads outside ${siteLabel}. ` : ''}Check your connection, then try again.
+            </Text>
             <TouchableOpacity
               style={styles.failedBtn}
               onPress={() => webViewRef.current?.reload()}
               accessibilityRole="button">
               <Text style={styles.failedBtnText}>Try again</Text>
             </TouchableOpacity>
+            {away ? (
+              <TouchableOpacity style={styles.failedLink} onPress={goHome} accessibilityRole="button">
+                <Text style={styles.failedLinkText}>Back to {siteLabel}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         )}
         onNavigationStateChange={onNavigationStateChange}
@@ -360,16 +419,16 @@ const makeStyles = (t: Theme) => StyleSheet.create({
   switcher: {
     flexDirection: 'row',
     backgroundColor: t.sunken,
-    borderRadius: 22,
+    borderRadius: 27,
     padding: 3,
   },
   switchBtn: {
     paddingHorizontal: 16,
-    minHeight: 40,
+    minHeight: 48,
     minWidth: 64,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 19,
+    borderRadius: 24,
   },
   switchBtnActive: {
     backgroundColor: t.accent,
@@ -403,6 +462,48 @@ const makeStyles = (t: Theme) => StyleSheet.create({
   },
   webview: {
     flex: 1,
+    backgroundColor: t.surface,
+  },
+  loading: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: t.surface,
+  },
+  away: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 16,
+    paddingRight: 4,
+    backgroundColor: t.sunken,
+    borderBottomWidth: 1,
+    borderBottomColor: t.line,
+  },
+  awayText: {
+    flex: 1,
+    fontSize: 13,
+    color: t.text,
+  },
+  awayBtn: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  awayBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: t.text,
+  },
+  failedLink: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    marginTop: 8,
+  },
+  failedLinkText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: t.accentText,
   },
   failed: {
     ...StyleSheet.absoluteFillObject,
