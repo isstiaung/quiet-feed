@@ -9,6 +9,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { BUNDLED_DEFINITIONS, COLLECTOR_VERSION, DEFINITIONS_PUBLIC_KEYS } from './generated/rotReport';
 import { isSiteUrl } from './utils/filters';
+import { withTimeout } from './utils/report/client';
 import { KeyValueStore, Reporter } from './utils/report/reporter';
 
 const STATE_KEY = 'rotReport';
@@ -35,10 +36,16 @@ const records: KeyValueStore = {
     const file = recordsFile();
     return file.exists ? file.text() : null;
   },
+  // Written beside the real file and then moved over it, so a write cut
+  // short (the app killed) leaves the last good file, not half of a new one.
   async set(value) {
+    const next = new File(Paths.cache, 'rot-report-records.json.new');
+    if (next.exists) next.delete();
+    next.create();
+    next.write(value);
     const file = recordsFile();
-    if (!file.exists) file.create();
-    file.write(value);
+    if (file.exists) file.delete();
+    next.move(file);
   },
   async remove() {
     const file = recordsFile();
@@ -54,7 +61,7 @@ function phoneModel(): string {
 }
 
 export const reporter = new Reporter({
-  fetch: (url, init) => fetch(url, init),
+  fetch: withTimeout((url, init) => fetch(url, init)),
   now: () => Date.now(),
   state,
   token,

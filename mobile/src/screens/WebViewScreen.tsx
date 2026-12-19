@@ -57,6 +57,7 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
   // Sites opened so far. Each keeps its WebView, so switching keeps your place.
   const [opened, setOpened] = useState<string[]>([SITES[0].id]);
   const backHandlers = useRef<Record<string, () => boolean>>({});
+  const homeHandlers = useRef<Record<string, () => void>>({});
 
   // What the open pages run. It follows the choices only while this screen
   // is showing, so a round of toggles in Settings reaches the pages once.
@@ -73,12 +74,7 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
   );
   const collector = useMemo(() => reporter.collectorConfig(), [reporter, reportVersion]);
 
-  const injectScript = useMemo(
-    () =>
-      buildInjectScript(applied.enabledMap, applied.settings) +
-      (collector ? buildCollectorScript(collector, true) : ''),
-    [applied, collector],
-  );
+  const injectScript = useMemo(() => buildInjectScript(applied.enabledMap, applied.settings), [applied]);
 
   // Android back button goes back inside the visible site.
   useEffect(() => {
@@ -90,7 +86,13 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
     return () => subscription.remove();
   }, [activeSite, active]);
 
+  // Tapping the site you are already on takes it back to its first page,
+  // which is also the way out of a page that failed or wandered off the site.
   const switchTo = (siteId: string) => {
+    if (siteId === activeSite) {
+      homeHandlers.current[siteId]?.();
+      return;
+    }
     setActiveSite(siteId);
     setOpened(prev => (prev.includes(siteId) ? prev : [...prev, siteId]));
   };
@@ -135,6 +137,9 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
             registerBack={handler => {
               backHandlers.current[siteId] = handler;
             }}
+            registerHome={handler => {
+              homeHandlers.current[siteId] = handler;
+            }}
           />
         ))}
       </View>
@@ -152,13 +157,28 @@ interface SiteWebViewProps {
   reporter: Reporter;
   injectScript: string;
   registerBack: (handler: () => boolean) => void;
+  registerHome: (handler: () => void) => void;
 }
 
-function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, injectScript, registerBack }: SiteWebViewProps) {
+function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, injectScript, registerBack, registerHome }: SiteWebViewProps) {
   const webViewRef = useRef<WebView>(null);
   const canGoBack = useRef(false);
-  // Decided once. A new source would reload the page and lose your place.
-  const [source] = useState(() => ({ uri: startUrl(siteId, config.enabledMap) }));
+  // Changed only to go back to the site's first page: a new source reloads
+  // the page and loses your place.
+  const [source, setSource] = useState(() => ({ uri: startUrl(siteId, config.enabledMap) }));
+  // A new key makes a new WebView, for when Android has killed the old one's page.
+  const [viewKey, setViewKey] = useState(0);
+
+  // What every page in this WebView runs as it loads. A page that loads while
+  // you can't see it (behind Settings, behind the other site, app in the
+  // background) starts out knowing that, so it counts no time and no attention.
+  const pageScript = useMemo(
+    () =>
+      injectScript +
+      (onScreen ? '' : buildForegroundScript(false)) +
+      (collector ? buildCollectorScript(collector, onScreen) : ''),
+    [injectScript, collector, onScreen],
+  );
 
   // Changed choices reach the open page without a reload.
   const lastConfig = useRef(config);
@@ -221,6 +241,15 @@ function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, i
     });
   }, [registerBack]);
 
+  useEffect(() => {
+    registerHome(() => {
+      const uri = startUrl(siteId, config.enabledMap);
+      // The same address again is no change, so ask the page to go there.
+      if (uri === source.uri) webViewRef.current?.injectJavaScript(`location.href = ${JSON.stringify(uri)}; true;`);
+      setSource({ uri });
+    });
+  }, [registerHome, siteId, config, source]);
+
   const onNavigationStateChange = (navState: WebViewNavigation) => {
     canGoBack.current = navState.canGoBack;
   };
@@ -241,18 +270,39 @@ function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, i
     [config],
   );
 
+  const siteLabel = SITES.find(site => site.id === siteId)?.label ?? 'the site';
+
   return (
     <View style={[styles.page, !visible && styles.hidden]}>
       <WebView
+        key={viewKey}
         ref={webViewRef}
         source={source}
         style={styles.webview}
+        // A link made to open a new window loads here instead, where the
+        // checks above see it. Left on, it would load in a window nobody sees.
+        setSupportMultipleWindows={false}
+        // Android can kill a page it needs the memory of. Start a new one.
+        onRenderProcessGone={() => setViewKey(key => key + 1)}
+        onContentProcessDidTerminate={() => webViewRef.current?.reload()}
+        renderError={() => (
+          <View style={styles.failed}>
+            <Text style={styles.failedTitle}>Can't reach {siteLabel}</Text>
+            <Text style={styles.failedBody}>Check your connection, then try again.</Text>
+            <TouchableOpacity
+              style={styles.failedBtn}
+              onPress={() => webViewRef.current?.reload()}
+              accessibilityRole="button">
+              <Text style={styles.failedBtnText}>Try again</Text>
+            </TouchableOpacity>
+          </View>
+        )}
         onNavigationStateChange={onNavigationStateChange}
         onShouldStartLoadWithRequest={onShouldStartLoad}
         onLoadEnd={onLoadEnd}
         onMessage={onMessage}
-        injectedJavaScriptBeforeContentLoaded={injectScript}
-        injectedJavaScript={injectScript}
+        injectedJavaScriptBeforeContentLoaded={pageScript}
+        injectedJavaScript={pageScript}
         javaScriptEnabled={true}
         domStorageEnabled={true}
         startInLoadingState={true}
@@ -319,5 +369,39 @@ const styles = StyleSheet.create({
   },
   webview: {
     flex: 1,
+  },
+  failed: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+    backgroundColor: '#ffffff',
+  },
+  failedTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#262626',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  failedBody: {
+    fontSize: 14,
+    color: '#6b6b6b',
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  failedBtn: {
+    minHeight: 48,
+    minWidth: 140,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    backgroundColor: '#0F766E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  failedBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#ffffff',
   },
 });

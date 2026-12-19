@@ -17,6 +17,33 @@ export type Fetch = (
   init: { method: string; headers: Record<string, string>; body?: string },
 ) => Promise<HttpResponse>;
 
+/** How long any one call may take. The phone's own network layer never gives up. */
+export const CALL_TIMEOUT_MS = 30_000;
+
+/**
+ * A fetch that fails when the server hasn't answered in time, so a
+ * connection that is accepted and then left hanging can't stop all sending.
+ * Reading the body has the same limit.
+ */
+export function withTimeout(fetch: Fetch, ms: number = CALL_TIMEOUT_MS): Fetch {
+  const limit = <T>(work: Promise<T>): Promise<T> => new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timed out')), ms);
+    work.then(
+      value => { clearTimeout(timer); resolve(value); },
+      error => { clearTimeout(timer); reject(error); },
+    );
+  });
+  return async (url, init) => {
+    const response = await limit(fetch(url, init));
+    return {
+      status: response.status,
+      headers: response.headers,
+      text: () => limit(response.text()),
+      arrayBuffer: () => limit(response.arrayBuffer()),
+    };
+  };
+}
+
 /**
  * Tidies a typed server address. Only https is accepted: the token and the
  * records travel in the request. Returns null for anything else.
