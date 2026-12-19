@@ -6,6 +6,7 @@ import WebViewScreen from './src/screens/WebViewScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import { EnabledMap, SettingsMap } from './src/utils/filters';
 import { loadFilters, loadSettings, saveFilters, saveSettings } from './src/utils/storage';
+import type { PageState } from './src/utils/settingsView';
 import { reporter } from './src/report';
 import { matchBackgroundSend } from './src/backgroundSend';
 import { useTheme } from './src/theme';
@@ -30,6 +31,18 @@ export default function App() {
   // null until the saved choices are read, so nothing renders with defaults
   // that a late read would then replace.
   const [config, setConfig] = useState<Config | null>(null);
+  // Settings opens on the site you were looking at, with what each loaded
+  // site's page says it is doing (asked afresh each time Settings opens).
+  const [settingsSite, setSettingsSite] = useState('');
+  const [pageStates, setPageStates] = useState<Record<string, PageState | null>>({});
+  const openSettings = useCallback((siteId: string, loaded: string[]) => {
+    setSettingsSite(siteId);
+    setPageStates(Object.fromEntries(loaded.map(id => [id, null])));
+    setScreen('settings');
+  }, []);
+  const gotPageState = useCallback((siteId: string, state: PageState) => {
+    setPageStates(current => (siteId in current ? { ...current, [siteId]: state } : current));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,7 +128,8 @@ export default function App() {
           active={screen === 'webview'}
           appActive={appActive}
           reporter={reporter}
-          onOpenSettings={() => setScreen('settings')}
+          onOpenSettings={openSettings}
+          onPageState={gotPageState}
         />
       </View>
       {screen === 'settings' ? (
@@ -124,6 +138,8 @@ export default function App() {
           settings={config.settings}
           onChangeEnabled={changeEnabled}
           onChangeSettings={changeSettings}
+          site={settingsSite}
+          pageStates={pageStates}
           reporter={reporter}
           onBack={() => setScreen('webview')}
         />

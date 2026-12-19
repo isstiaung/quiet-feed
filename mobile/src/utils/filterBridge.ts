@@ -47,3 +47,12 @@ export function buildForegroundScript(onScreen: boolean): string {
     : `document.querySelectorAll('video, audio').forEach(function (m) { m.pause(); });`;
   return `try { window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.setForeground(${onScreen}); ${pause} } catch (e) {} true;`;
 }
+
+/**
+ * Asks the engine in a page what it is doing: what it has hidden, and how
+ * much of today's limit is used. The page answers with one message, which
+ * `readState` in settingsView checks before anything is shown from it.
+ */
+export function buildStateScript(): string {
+  return `try { var s = window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.inspect(); if (s) window.ReactNativeWebView.postMessage(JSON.stringify({ qf: 1, kind: 'state', state: s })); } catch (e) {} true;`;
+}

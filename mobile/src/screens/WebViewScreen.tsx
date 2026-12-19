@@ -12,10 +12,12 @@ import WebView, { WebViewMessageEvent, WebViewNavigation } from 'react-native-we
 import {
   buildForegroundScript,
   buildInjectScript,
+  buildStateScript,
   buildToastScript,
   buildUpdateScript,
 } from '../utils/filterBridge';
-import { EnabledMap, SITES, SettingsMap, blockedMessageFor, startUrl } from '../utils/filters';
+import { EnabledMap, SITES, SettingsMap, blockedMessageFor, isSiteUrl, startUrl } from '../utils/filters';
+import { PageState, isStateMessage, readState } from '../utils/settingsView';
 import {
   buildCollectorFlushScript,
   buildCollectorFocusScript,
@@ -41,7 +43,10 @@ interface Props {
   /** False while the whole app is in the background. */
   appActive: boolean;
   reporter: Reporter;
-  onOpenSettings: () => void;
+  /** Told the site that is showing and every site that is loaded. */
+  onOpenSettings: (siteId: string, loaded: string[]) => void;
+  /** What a site's page answered when asked what it is doing. */
+  onPageState: (siteId: string, state: PageState) => void;
 }
 
 interface Config {
@@ -54,7 +59,7 @@ interface LoadRequest {
   isTopFrame?: boolean;
 }
 
-export default function WebViewScreen({ config, active, appActive, reporter, onOpenSettings }: Props) {
+export default function WebViewScreen({ config, active, appActive, reporter, onOpenSettings, onPageState }: Props) {
   const [styles] = useStyles(makeStyles);
   const [activeSite, setActiveSite] = useState(SITES[0].id);
   // Sites opened so far. Each keeps its WebView, so switching keeps your place.
@@ -120,7 +125,7 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
         </View>
         <TouchableOpacity
           style={styles.headerBtn}
-          onPress={onOpenSettings}
+          onPress={() => onOpenSettings(activeSite, opened)}
           accessibilityRole="button"
           accessibilityLabel="Filter settings">
           <Text style={styles.settingsIcon}>&#9881;</Text>
@@ -133,6 +138,8 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
             siteId={siteId}
             visible={siteId === activeSite}
             onScreen={active && appActive && siteId === activeSite}
+            covered={!active}
+            onPageState={onPageState}
             config={applied}
             collector={collector}
             reporter={reporter}
@@ -155,6 +162,9 @@ interface SiteWebViewProps {
   visible: boolean;
   /** True when the user can actually see this site. */
   onScreen: boolean;
+  /** True while Settings is open over the sites. */
+  covered: boolean;
+  onPageState: (siteId: string, state: PageState) => void;
   config: Config;
   collector: CollectorConfig | null;
   reporter: Reporter;
@@ -163,7 +173,7 @@ interface SiteWebViewProps {
   registerHome: (handler: () => void) => void;
 }
 
-function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, injectScript, registerBack, registerHome }: SiteWebViewProps) {
+function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, collector, reporter, injectScript, registerBack, registerHome }: SiteWebViewProps) {
   const [styles] = useStyles(makeStyles);
   const webViewRef = useRef<WebView>(null);
   const canGoBack = useRef(false);
@@ -217,13 +227,27 @@ function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, i
     else webView.injectJavaScript(buildCollectorUpdateScript(collector));
   }, [collector]);
 
-  // The only messages a page sends are the collector's records. The
-  // reporter checks where each came from before keeping it.
+  // As Settings opens, each loaded page is asked what it is doing, for the
+  // counts Settings shows.
+  useEffect(() => {
+    if (covered) webViewRef.current?.injectJavaScript(buildStateScript());
+  }, [covered]);
+
+  // A page sends two kinds of message: its answer to the question above,
+  // and the collector's records. The answer is read only from a page on
+  // this WebView's own site, and only numbers are taken from it. The
+  // reporter checks where each record came from before keeping it.
   const onMessage = useCallback(
     (event: WebViewMessageEvent) => {
-      reporter.accept(event.nativeEvent.data, event.nativeEvent.url);
+      const { data, url } = event.nativeEvent;
+      if (isStateMessage(data)) {
+        const state = isSiteUrl(url) ? readState(data, siteId) : null;
+        if (state) onPageState(siteId, state);
+        return;
+      }
+      reporter.accept(data, url);
     },
-    [reporter],
+    [reporter, siteId, onPageState],
   );
 
   // A page that finishes loading while covered starts a fresh engine, which
