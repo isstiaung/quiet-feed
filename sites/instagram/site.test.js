@@ -601,6 +601,39 @@ async function suitePaged(browser, tag) {
   check(S, 'the message does not cover the Save button', stack.toastBottom <= stack.buttonTop, JSON.stringify(stack));
   await page.evaluate(() => window.__INSTA_INJECTOR.setSaver(null));
   check(S, 'without a host, saves go to the site again', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'site', '');
+
+  // The last post: Skip has nowhere to go. It waits a moment for the site
+  // to load more, then says so instead of looking ignored.
+  const lastId = await page.evaluate(() => {
+    const items = Array.from(document.querySelectorAll('main article')).filter(el => el.getClientRects().length);
+    const last = items[items.length - 1];
+    if (!last.id) last.id = 'last-post';
+    last.scrollIntoView({ block: 'start' });
+    return last.id;
+  });
+  await page.waitForTimeout(400);
+  const endBefore = await page.evaluate(() => window.__INSTA_INJECTOR.inspect().feedEnd);
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForTimeout(300);
+  const endDuring = await page.evaluate(() => window.__INSTA_INJECTOR.inspect().feedEnd);
+  await page.waitForTimeout(2000);
+  const ended = await page.evaluate(id => ({ end: window.__INSTA_INJECTOR.inspect().feedEnd, mark: document.getElementById(id).getAttribute('data-ind-action') }), lastId);
+  check(S, 'Skip on the last post says there are no more posts', endBefore === 'open' && endDuring === 'checking' && ended.end === 'reached' && ended.mark === 'skip' && /No more posts for now/.test(await toast(page) || ''),
+    JSON.stringify({ endBefore, endDuring, ended }) + ' ' + await toast(page));
+  // More arrives while it waits: it goes on to the new post without a word.
+  await page.evaluate(id => { document.getElementById(id).scrollIntoView({ block: 'start' }); }, lastId);
+  await page.waitForTimeout(400);
+  await page.click('[data-ind-ui="skip"]');
+  await page.evaluate(id => {
+    const wrap = document.createElement('div');
+    wrap.id = 'late-wrap';
+    wrap.innerHTML = '<article id="late-post"><p>Loaded late</p></article>';
+    document.getElementById(id).parentElement.after(wrap);
+  }, lastId);
+  await page.waitForFunction(() => { const el = document.getElementById('late-post'); return el && Math.abs(el.getBoundingClientRect().top) < 3; }, null, { timeout: 5000 }).catch(() => {});
+  const went = await page.evaluate(() => ({ end: window.__INSTA_INJECTOR.inspect().feedEnd, top: Math.round(document.getElementById('late-post').getBoundingClientRect().top) }));
+  check(S, 'when the site loads more in time, Skip goes on to it', went.end === 'open' && Math.abs(went.top) < 3, JSON.stringify(went));
+  await page.evaluate(() => { const w = document.getElementById('late-wrap'); if (w) w.remove(); });
   await page.evaluate(ids => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById(ids[1]).scrollIntoView({ block: 'start' }); }, layout.ids);
   await page.waitForTimeout(300);
 

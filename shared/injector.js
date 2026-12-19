@@ -419,19 +419,49 @@
       // feed): go to the first one below, and mark nothing as acted on.
       const below = items.find(el => el.getBoundingClientRect().top >= 0);
       if (below) below.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      else if (!items.length) showToast('No posts to show right now');
       return;
     }
     if (before && !before(current)) return;
     moveOn(current, action);
   }
 
+  // Whether the paged feed has anything after the item on screen: `open`,
+  // `checking` (scrolled on to let the site load more) or `reached`.
+  let feedEnd = 'open';
+  let feedEndTimer = null;
+  const FEED_END_WAIT_MS = 1800;
+
+  function nextAfter(current) {
+    const items = pagedItems();
+    const at = items.indexOf(current);
+    return at === -1 ? null : items[at + 1] || null;
+  }
+
   function moveOn(current, action) {
     current.setAttribute(ACTION_ATTR, action);
-    const items = pagedItems();
-    const next = items[items.indexOf(current) + 1];
-    // Past the last loaded item, scroll on so the site loads more.
-    if (next) next.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    else root.scrollBy({ top: root.innerHeight, behavior: 'smooth' });
+    clearTimeout(feedEndTimer);
+    const next = nextAfter(current);
+    if (next) {
+      feedEnd = 'open';
+      next.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    // Past the last loaded item, scroll on so the site loads more. If more
+    // comes, go to it; if not, say so, so a press never looks ignored.
+    feedEnd = 'checking';
+    root.scrollBy({ top: root.innerHeight, behavior: 'smooth' });
+    feedEndTimer = setTimeout(() => safe(() => {
+      if (!pagedOn() || !current.isConnected) { feedEnd = 'open'; return; }
+      const late = nextAfter(current);
+      if (late) {
+        feedEnd = 'open';
+        late.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      } else {
+        feedEnd = 'reached';
+        showToast('No more posts for now');
+      }
+    }), FEED_END_WAIT_MS);
   }
 
   function skipItem() {
@@ -1788,6 +1818,7 @@
       redirects,
       redirectedFrom,
       feedMode: filters.length && pagedOn() ? 'paged' : 'normal',
+      feedEnd: filters.length && pagedOn() ? feedEnd : 'open',
       saveTo: saver ? 'host' : 'site',
       lastSave: lastSave ? { host: lastSave.host, site: lastSave.site } : null,
       usageKept: usageStore ? 'host' : 'page',
@@ -1957,6 +1988,8 @@
     updateFeedMode();
     safe(() => document.querySelectorAll('[' + ACTION_ATTR + ']').forEach(el => el.removeAttribute(ACTION_ATTR)));
     if (toastEl) toastEl.remove();
+    clearTimeout(feedEndTimer);
+    feedEnd = 'open';
     observer = null;
     headObserver = null;
     styleEl = null;
