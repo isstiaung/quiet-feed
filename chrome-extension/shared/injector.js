@@ -89,6 +89,10 @@
   let foreground = true;
   let lastGesture = 0;
   let lastGestureTarget = null;
+  let lastGestureCanPlay = false;
+  let limitMadeInert = false;
+  let seenSets = [];
+  let startPending = false;
   let lastNarrow = null;
   const memoryStore = {};
 
@@ -258,7 +262,12 @@
       item + ' { scroll-snap-align: start !important; scroll-snap-stop: always !important; }\n' +
       tall + ' { min-height: calc(100vh - ' + bar + ') !important; min-height: calc(100dvh - ' + bar + ') !important; ' +
       'box-sizing: border-box !important; }\n' +
-      on + ' [' + UNCLIP_ATTR + '] { overflow: clip !important; }';
+      // Lower case: that direction was hidden, and is clipped. Upper case: it
+      // was left to itself, and is opened so the box is no scrolling box.
+      on + ' [' + UNCLIP_ATTR + '^="x"] { overflow-x: clip !important; }\n' +
+      on + ' [' + UNCLIP_ATTR + '$="y"] { overflow-y: clip !important; }\n' +
+      on + ' [' + UNCLIP_ATTR + '^="X"] { overflow-x: visible !important; }\n' +
+      on + ' [' + UNCLIP_ATTR + '$="Y"] { overflow-y: visible !important; }';
   }
 
   // Scrolling can only rest on an item if nothing between the item and the
@@ -277,11 +286,16 @@
     for (let p = parent; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
       if (p.hasAttribute(UNCLIP_ATTR)) continue;
       const style = getComputedStyle(p);
-      const cuts = v => v === 'hidden';
-      const scrolls = v => v === 'auto' || v === 'scroll';
-      if ((cuts(style.overflowY) || cuts(style.overflowX)) && !scrolls(style.overflowY) && !scrolls(style.overflowX)) {
-        p.setAttribute(UNCLIP_ATTR, '');
-      }
+      const x = style.overflowX;
+      const y = style.overflowY;
+      if (x !== 'hidden' && y !== 'hidden') continue;
+      // Hiding one direction makes the other "auto" by itself, so "auto"
+      // alone doesn't mean the box scrolls. It scrolls if it has more inside
+      // it than fits; such a box is left alone.
+      const scrollsX = (x === 'auto' || x === 'scroll') && p.scrollWidth > p.clientWidth + 1;
+      const scrollsY = (y === 'auto' || y === 'scroll') && p.scrollHeight > p.clientHeight + 1;
+      if (scrollsX || scrollsY) continue;
+      p.setAttribute(UNCLIP_ATTR, (x === 'hidden' ? 'x' : 'X') + (y === 'hidden' ? 'y' : 'Y'));
     }
   }
 
@@ -291,7 +305,7 @@
   let feedTopPx = 0;
   let feedTopMeasuredAt = 0;
   function measureFeedTop() {
-    if (!pagedOn()) return;
+    if (!pagedOn() || limitShown) return;
     const now = Date.now();
     if (now - feedTopMeasuredAt < 400) return;
     feedTopMeasuredAt = now;
@@ -330,6 +344,7 @@
   // Skip and Save sit just under the post on screen, at its right edge.
   // When the post is taller than the screen they stay near the bottom of it.
   const BUTTONS_LOWEST = 88;
+  const BUTTON_GAP = 12;
   function placeButtons() {
     if (!skipEl) return;
     const height = skipEl.offsetHeight || 40;
@@ -344,11 +359,21 @@
       top = Math.max(feedTopPx + 8, Math.min(under, lowest));
       right = Math.max(16, Math.round(root.innerWidth - rect.right) + 16);
     }
-    for (const [el, shift] of [[skipEl, 0], [saveEl, 80]]) {
+    // Never further left than the post itself (a narrow post on a phone).
+    const pair = (skipEl.offsetWidth || 72) + (saveEl ? (saveEl.offsetWidth || 72) + BUTTON_GAP : 0);
+    if (current) {
+      const rect = current.getBoundingClientRect();
+      const room = root.innerWidth - Math.max(0, rect.left) - 8 - pair;
+      right = Math.max(8, Math.min(right, room));
+    }
+    const shift = (skipEl.offsetWidth || 72) + BUTTON_GAP;
+    for (const [el, offset] of [[skipEl, 0], [saveEl, shift]]) {
       if (!el) continue;
       el.style.top = Math.round(top) + 'px';
       el.style.bottom = 'auto';
-      el.style.right = (right + shift) + 'px';
+      el.style.right = (right + offset) + 'px';
+      // Nothing behind the stop screen can be pressed.
+      el.style.display = limitShown ? 'none' : '';
     }
   }
 
@@ -373,15 +398,24 @@
   // of the screen.
   function currentItem(items) {
     const middle = root.innerHeight / 2;
-    return items.find(el => el.getBoundingClientRect().bottom > middle) || null;
+    return items.find(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.bottom > middle && rect.top < root.innerHeight;
+    }) || null;
   }
 
   // Marks the item on screen with what you did, then moves to the next one.
   function actOnItem(action, before) {
-    if (!pagedOn()) return;
+    if (!pagedOn() || limitShown) return;
     const items = pagedItems();
     const current = currentItem(items);
-    if (!current) return;
+    if (!current) {
+      // No item on screen yet (the page is showing what sits above the
+      // feed): go to the first one below, and mark nothing as acted on.
+      const below = items.find(el => el.getBoundingClientRect().top >= 0);
+      if (below) below.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
     if (before && !before(current)) return;
     current.setAttribute(ACTION_ATTR, action);
     const next = items[items.indexOf(current) + 1];
@@ -420,14 +454,21 @@
       right: right,
       bottom: '88px',
       zIndex: '2147483646',
-      padding: '10px 18px',
-      border: '0',
+      // Big enough for a thumb, and with an edge that shows on the dark
+      // pages both sites usually are.
+      minHeight: '48px',
+      minWidth: '72px',
+      padding: '0 20px',
+      border: '1px solid rgba(255, 255, 255, 0.28)',
       borderRadius: '999px',
       background: 'rgba(38, 38, 38, 0.94)',
       color: '#ffffff',
       font: '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
       boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
       cursor: 'pointer',
+      touchAction: 'manipulation',
+      userSelect: 'none',
+      webkitTapHighlightColor: 'transparent',
     }, label);
     el.type = 'button';
     el.setAttribute(UI_ATTR, name);
@@ -463,6 +504,8 @@
       if (!on && feedTopEl) { feedTopEl.remove(); feedTopEl = null; }
       if (on) { unclipFeed(); measureFeedTop(); }
       else {
+        // What you did to each post belongs to the mode; it goes with it.
+        document.querySelectorAll('[' + ACTION_ATTR + ']').forEach(el => el.removeAttribute(ACTION_ATTR));
         feedTopPx = 0;
         feedTopMeasuredAt = 0;
         html.style.removeProperty(FEED_TOP_VAR);
@@ -480,6 +523,15 @@
     });
   }
 
+  // Pressed, hovered and focused looks for the engine's own buttons. Inline
+  // styles can't say these.
+  const UI_BUTTONS = '[' + UI_ATTR + '="skip"], [' + UI_ATTR + '="save"]';
+  const UI_CSS = '\n' +
+    UI_BUTTONS.split(', ').map(b => b + ':hover').join(', ') + ' { background: #3a3a3a !important; }\n' +
+    UI_BUTTONS.split(', ').map(b => b + ':active').join(', ') + ' { transform: scale(0.96); }\n' +
+    '[' + UI_ATTR + '] button:focus-visible, ' + UI_BUTTONS.split(', ').map(b => b + ':focus-visible').join(', ') +
+    ' { outline: 2px solid #5eead4 !important; outline-offset: 2px; }';
+
   function injectCSS() {
     safe(() => {
       if (!styleEl || !styleEl.isConnected) {
@@ -487,7 +539,7 @@
         styleEl.id = STYLE_ID;
         if (!styleEl.isConnected) (document.head || document.documentElement).appendChild(styleEl);
       }
-      styleEl.textContent = buildCSS();
+      styleEl.textContent = buildCSS() + UI_CSS;
     });
   }
 
@@ -524,16 +576,41 @@
     }
   }
 
+  // What the site itself had set inline, put back when the element is shown
+  // again. Without it, showing an element would also undo the site's own
+  // choice to hide it.
+  let siteInline = new WeakMap();
+  function remember(el, property) {
+    let kept = siteInline.get(el);
+    if (!kept) siteInline.set(el, kept = {});
+    if (property in kept) return;
+    kept[property] = [el.style.getPropertyValue(property), el.style.getPropertyPriority(property)];
+  }
+
   function hide(el) {
     if (!el || el.nodeType !== 1 || isPageRoot(el)) return;
     mark(el);
+    remember(el, 'display');
     el.style.setProperty('display', 'none', 'important');
   }
 
   function hideKeepSpace(el) {
     if (!el || el.nodeType !== 1) return;
     mark(el);
+    remember(el, 'visibility');
     el.style.setProperty('visibility', 'hidden', 'important');
+  }
+
+  function reveal(el) {
+    el.removeAttribute(HIDDEN_ATTR);
+    el.removeAttribute(KIND_ATTR);
+    const kept = siteInline.get(el) || {};
+    for (const property of ['display', 'visibility']) {
+      const was = kept[property];
+      if (was && was[0]) el.style.setProperty(property, was[0], was[1]);
+      else el.style.removeProperty(property);
+    }
+    siteInline.delete(el);
   }
 
   function replaceText(el, node, replacement) {
@@ -554,12 +631,7 @@
   }
 
   function revealAll() {
-    document.querySelectorAll('[' + HIDDEN_ATTR + ']').forEach(el => {
-      el.removeAttribute(HIDDEN_ATTR);
-      el.removeAttribute(KIND_ATTR);
-      el.style.removeProperty('display');
-      el.style.removeProperty('visibility');
-    });
+    document.querySelectorAll('[' + HIDDEN_ATTR + ']').forEach(reveal);
     document.querySelectorAll('[' + TEXT_ATTR + ']').forEach(restoreText);
   }
 
@@ -613,6 +685,7 @@
     if (!set) {
       set = new WeakSet();
       seen.set(rule, set);
+      seenSets.push(set);
     }
     if (set.has(el)) return false;
     set.add(el);
@@ -903,7 +976,18 @@
         roots.add(el);
       });
       pending.clear();
-      roots.forEach(processRoot);
+      // A site reuses elements: the box that held an ad may hold a friend's
+      // post a moment later. When the inside of something hidden changes, it
+      // is shown and judged again from scratch.
+      const judged = new Set();
+      roots.forEach(el => {
+        const hidden = el.closest('[' + HIDDEN_ATTR + ']');
+        if (!hidden) { judged.add(el); return; }
+        reveal(hidden);
+        forget(hidden);
+        judged.add(hidden);
+      });
+      judged.forEach(el => { if (el.isConnected) processRoot(el); });
       applyCutoffs();
       unclipFeed();
       measureFeedTop();
@@ -942,9 +1026,18 @@
     if (pending.size) schedule();
   }
 
+  // Lets every rule look at el, and what is inside it, as if for the first time.
+  function forget(el) {
+    for (const set of seenSets) {
+      set.delete(el);
+      el.querySelectorAll('*').forEach(child => set.delete(child));
+    }
+  }
+
   function refresh() {
     revealAll();
     seen = new WeakMap();
+    seenSets = [];
     cutoffs = [];
     fullPass();
     if (featureOn('stripTitleCount')) safe(stripTitle);
@@ -956,6 +1049,7 @@
     safe(() => {
       if (!document.body) return;
       for (const rule of plan.repeatRules) {
+        if (!onPath(rule)) continue;
         eachMatch(document.body, rule.selector, el => runRule(rule, el));
       }
     });
@@ -988,7 +1082,7 @@
   // A video may play right after a tap or key press, and only if the tap was
   // inside the same post. Liking a post and scrolling on doesn't count.
   function gestureAllowsPlay(media) {
-    if (Date.now() - lastGesture > GESTURE_WINDOW_MS) return false;
+    if (!lastGestureCanPlay || Date.now() - lastGesture > GESTURE_WINDOW_MS) return false;
     const target = lastGestureTarget;
     if (!target || !target.isConnected) return true;
     const scope = media.closest('article, [role="dialog"]');
@@ -1003,13 +1097,19 @@
       if (!toastEl || !toastEl.isConnected) {
         toastEl = makeEl('div', {
           position: 'fixed',
-          left: '50%',
+          // Centred by its margins: centring with a transform would cap its
+          // width at half the screen and wrap short messages on a phone.
+          left: '16px',
+          right: '16px',
           bottom: '88px',
-          transform: 'translateX(-50%)',
+          width: 'fit-content',
+          margin: '0 auto',
           zIndex: '2147483647',
-          maxWidth: 'calc(100vw - 32px)',
+          maxWidth: 'min(420px, calc(100vw - 32px))',
+          boxSizing: 'border-box',
           padding: '10px 16px',
-          borderRadius: '999px',
+          borderRadius: '18px',
+          border: '1px solid rgba(255, 255, 255, 0.28)',
           background: 'rgba(38, 38, 38, 0.94)',
           color: '#ffffff',
           font: '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
@@ -1023,7 +1123,8 @@
         toastEl.setAttribute('role', 'status');
         document.documentElement.appendChild(toastEl);
       }
-      toastEl.textContent = message;
+      // Said in Quiet Feed's name, so it isn't taken for the site's own message.
+      toastEl.textContent = 'Quiet Feed: ' + message;
       toastEl.style.opacity = '1';
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
@@ -1217,7 +1318,10 @@
     applyRedirectMark();
     if (guardUrl()) { updateFeedMode(); return; }
     updateFeedMode();
-    requestFullPass();
+    // Rules can be for one address only; what they hid there is shown again
+    // if the site kept the same elements for the new address.
+    if (started) refresh();
+    else requestFullPass();
     updateLimitOverlay();
   }
 
@@ -1229,19 +1333,22 @@
     if (e.isTrusted) {
       lastGesture = Date.now();
       lastGestureTarget = e.target;
+      lastGestureCanPlay = true;
     }
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const target = e.target;
     const link = target && target.closest ? target.closest('a[href]') : null;
     if (!link) return;
-    if (e.isTrusted && pagedOn()) {
+    const url = safe(() => new URL(link.getAttribute('href'), location.href));
+    const sameSite = !!url && url.origin === location.origin;
+    const hit = sameSite ? findBlock(url.pathname) : null;
+    // A link that is refused was not opened.
+    if (e.isTrusted && pagedOn() && !hit) {
       const item = link.closest(plan.paged.item);
       if (item) item.setAttribute(ACTION_ATTR, 'open');
     }
-    const url = safe(() => new URL(link.getAttribute('href'), location.href));
-    if (!url || url.origin !== location.origin) return;
+    if (!sameSite) return;
 
-    const hit = findBlock(url.pathname);
     if (hit) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1265,12 +1372,21 @@
     }
   }
 
-  function onKeydown() {
+  // A key is a sign someone is there (the redirect loop guard wants that),
+  // but only Enter or Space on a control is a request to play. Scrolling
+  // with the arrows, Space or Page Down must not start every video that
+  // scrolls into view.
+  function onKeydown(e) {
     lastGesture = Date.now();
-    lastGestureTarget = null;
+    const on = document.activeElement;
+    const activates = e && (e.key === 'Enter' || e.key === ' ') && on && on !== document.body &&
+      !!(on.closest && on.closest('button, a[href], [role="button"], video, audio, [tabindex]'));
+    lastGestureCanPlay = !!activates;
+    lastGestureTarget = activates ? on : null;
   }
 
   function onResize() {
+    if (skipEl) { feedTopMeasuredAt = 0; measureFeedTop(); placeButtons(); }
     if (!plan.hasMediaCss) return;
     const narrow = isNarrow();
     if (narrow === lastNarrow) return;
@@ -1358,6 +1474,7 @@
       display: 'block',
       width: '100%',
       marginTop: '8px',
+      minHeight: '48px',
       padding: '11px 16px',
       border: '0',
       borderRadius: '8px',
@@ -1388,11 +1505,14 @@
       bottom: '0',
       zIndex: '2147483647',
       display: 'flex',
-      alignItems: 'center',
       justifyContent: 'center',
+      // The card centres itself (margin: auto) so that on a short screen it
+      // can be scrolled, not cut off.
+      overflowY: 'auto',
       padding: '16px',
       boxSizing: 'border-box',
-      background: dark ? 'rgba(0, 0, 0, 0.88)' : 'rgba(250, 250, 250, 0.96)',
+      // Nothing of the feed shows through.
+      background: dark ? '#0f0f10' : '#fafafa',
       fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
     });
     wrap.setAttribute(UI_ATTR, 'limit');
@@ -1403,15 +1523,20 @@
     const card = makeEl('div', {
       width: '100%',
       maxWidth: '360px',
+      margin: 'auto',
       boxSizing: 'border-box',
       padding: '28px 24px 20px',
       borderRadius: '16px',
+      border: dark ? '1px solid rgba(255, 255, 255, 0.12)' : '1px solid rgba(0, 0, 0, 0.08)',
       background: dark ? '#262626' : '#ffffff',
       color: fg,
       textAlign: 'center',
       boxShadow: '0 8px 32px rgba(0, 0, 0, 0.18)',
     });
     const title = makeEl('div', { fontSize: '20px', fontWeight: '700', marginBottom: '8px' }, "Time's up for today");
+    title.setAttribute('role', 'heading');
+    title.setAttribute('aria-level', '2');
+    card.tabIndex = -1;
     const body = makeEl('div', { fontSize: '14px', lineHeight: '1.45', color: muted, marginBottom: '16px' });
     body.setAttribute('data-ind-role', 'body');
 
@@ -1433,8 +1558,13 @@
 
     card.appendChild(title);
     card.appendChild(body);
+    // So nobody takes this for the site's own doing.
+    const from = makeEl('div', { fontSize: '12px', lineHeight: '1.4', color: muted, marginTop: '14px' },
+      'Set by Quiet Feed. You can change the limit in its settings.');
+    from.setAttribute('data-ind-role', 'from');
     card.appendChild(openMessages);
     card.appendChild(moreTime);
+    card.appendChild(from);
     wrap.appendChild(card);
     document.documentElement.appendChild(wrap);
     return wrap;
@@ -1446,11 +1576,19 @@
     const body = limitEl.querySelector('[data-ind-role="body"]');
     if (body) {
       body.textContent = "You've spent " + minutesText(usage.seconds + unsavedSeconds) +
-        ' on ' + (site ? site.label : 'this site') + ' today. Your messages are still open.';
+        ' on ' + (site ? site.label : 'this site') + ' today. Your messages are still open. The count starts again at midnight.';
     }
     if (!limitShown) {
       limitShown = true;
+      remember(document.documentElement, 'overflow');
       document.documentElement.style.setProperty('overflow', 'hidden', 'important');
+      // The page behind can't be reached by keyboard or screen reader. The
+      // stop screen sits on <html>, outside <body>, so it stays usable.
+      limitMadeInert = !document.body.inert;
+      if (limitMadeInert) document.body.inert = true;
+      const first = limitEl.querySelector('button');
+      if (first) safe(() => first.focus({ preventScroll: true }));
+      placeButtons();
       pauseAllMedia();
     }
   }
@@ -1462,7 +1600,14 @@
     }
     if (limitShown) {
       limitShown = false;
-      document.documentElement.style.removeProperty('overflow');
+      const html = document.documentElement;
+      const was = (siteInline.get(html) || {}).overflow;
+      if (was && was[0]) html.style.setProperty('overflow', was[0], was[1]);
+      else html.style.removeProperty('overflow');
+      siteInline.delete(html);
+      if (limitMadeInert && document.body) document.body.inert = false;
+      limitMadeInert = false;
+      placeButtons();
     }
   }
 
@@ -1591,6 +1736,7 @@
   }
 
   function start() {
+    startPending = false;
     if (started || !document.body) return;
     started = true;
     // An engine started before the page had an <html> element couldn't add
@@ -1649,7 +1795,10 @@
     applyRedirectMark();
     if (guardUrl()) return;
     if (document.body) start();
-    else document.addEventListener('DOMContentLoaded', start, { once: true });
+    else {
+      startPending = true;
+      document.addEventListener('DOMContentLoaded', start, { once: true });
+    }
   }
 
   function updateFilters(enabledMap, settingsMap) {
@@ -1670,6 +1819,10 @@
   }
 
   function destroyFilters() {
+    if (startPending) {
+      startPending = false;
+      document.removeEventListener('DOMContentLoaded', start);
+    }
     if (observer) observer.disconnect();
     if (headObserver) headObserver.disconnect();
     clearInterval(urlTimer);

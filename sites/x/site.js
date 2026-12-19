@@ -23,8 +23,13 @@
     order: 2,
     label: 'X',
     origin: 'https://x.com',
-    hosts: /(^|\.)(x|twitter)\.com$/i,
-    matches: ['*://*.x.com/*', '*://*.twitter.com/*'],
+    // The site itself only. ads., pro., developer. and help.x.com are other
+    // products; the timeline's rules and time limit don't belong there.
+    hosts: /^((www|mobile)\.)?(x|twitter)\.com$/i,
+    matches: [
+      '*://x.com/*', '*://www.x.com/*', '*://mobile.x.com/*',
+      '*://twitter.com/*', '*://www.twitter.com/*', '*://mobile.twitter.com/*',
+    ],
     homePath: '/home',
     messagesPath: '/messages',
     limitExempt: /^\/(messages|settings|login|logout|i\/flow|i\/chat)(\/|$)/,

@@ -128,7 +128,7 @@ async function suiteDesktop(browser, tag) {
   await page.waitForTimeout(200);
   check(S, 'hashtag click blocked', page.url() === `${IG}/?variant=following` &&
     (await page.evaluate(() => window.__renders)) === rendersBefore, page.url());
-  check(S, 'hashtag toast', (await toast(page)) === 'Explore is blocked', await toast(page));
+  check(S, 'hashtag toast', (await toast(page)) === 'Quiet Feed: Explore is blocked', await toast(page));
 
   // Home on the Following feed scrolls instead of leaving it
   await page.click('#nav-home');
@@ -190,19 +190,19 @@ async function suiteDesktop(browser, tag) {
   await page.click('#dm-reel-link');
   await page.waitForTimeout(200);
   check(S, 'reel link in chat is blocked on click', page.url() === `${IG}/direct/inbox/`, page.url());
-  check(S, 'reel link toast', (await toast(page)) === 'Reels are blocked', await toast(page));
+  check(S, 'reel link toast', (await toast(page)) === 'Quiet Feed: Reels are blocked', await toast(page));
   await page.click('#dm-reel-btn');
   try { await page.waitForURL(`${IG}/direct/inbox/`, { timeout: 4000 }); } catch (e) {}
   await page.waitForTimeout(700);
   check(S, 'shared reel bounced back to inbox', page.url() === `${IG}/direct/inbox/`, page.url());
-  check(S, 'reel toast', (await toast(page)) === 'Reels are blocked', await toast(page));
+  check(S, 'reel toast', (await toast(page)) === 'Quiet Feed: Reels are blocked', await toast(page));
   check(S, 'page visible after bounce', await page.evaluate(() => getComputedStyle(document.body).visibility === 'visible'), 'body hidden');
   await expectHidden(S, page, '#threads', false);
 
   // Blocked pages loaded directly
   await gotoSafe(page, `${IG}/reels/`);
   check(S, '/reels/ goes home', page.url() === `${IG}/?variant=following`, page.url());
-  check(S, '/reels/ toast after reload', (await toast(page)) === 'Reels are blocked', await toast(page));
+  check(S, '/reels/ toast after reload', (await toast(page)) === 'Quiet Feed: Reels are blocked', await toast(page));
   const fromReels = await redirectedFrom(page);
   check(S, 'a blocked page marks where it sent you from', fromReels.attr === '/reels/' && fromReels.snap === '/reels/', JSON.stringify(fromReels));
   await gotoSafe(page, `${IG}/explore/`);
@@ -222,6 +222,19 @@ async function suiteDesktop(browser, tag) {
   await gotoSafe(page, `${IG}/?variant=following`);
   const limitText = await text(page, '[data-ind-ui="limit"]');
   check(S, 'limit overlay shown', limitText && limitText.includes("Time's up") && limitText.includes('31 minutes'), limitText);
+  const stop = await page.evaluate(() => {
+    const wrap = document.querySelector('[data-ind-ui="limit"]');
+    return {
+      says: wrap.textContent.includes('Set by Quiet Feed') && wrap.textContent.includes('midnight'),
+      inert: document.body.inert === true,
+      focusInside: wrap.contains(document.activeElement),
+      opaque: !/rgba\(.*,\s*0?\.\d+\)/.test(getComputedStyle(wrap).backgroundColor),
+      tall: Array.from(wrap.querySelectorAll('button')).every(b => b.getBoundingClientRect().height >= 48),
+    };
+  });
+  check(S, 'the stop screen says who set it and when it resets', stop.says, JSON.stringify(stop));
+  check(S, 'the page behind the stop screen can\'t be reached, and focus is on the stop screen', stop.inert && stop.focusInside, JSON.stringify(stop));
+  check(S, 'nothing shows through the stop screen, and its buttons are big enough to tap', stop.opaque && stop.tall, JSON.stringify(stop));
   const reached = (await inspect()).limit;
   check(S, 'inspect reports the limit reached', reached.state === 'reached' && reached.usedSeconds === 31 * 60 &&
     reached.allowedSeconds === 30 * 60, JSON.stringify(reached));
@@ -232,6 +245,7 @@ async function suiteDesktop(browser, tag) {
   await page.click('text=5 more minutes');
   await page.waitForTimeout(200);
   check(S, '5 more minutes hides overlay', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
+  check(S, 'the page can be used again once the stop screen is gone', (await page.evaluate(() => document.body.inert)) === false, 'still inert');
   const extra = await page.evaluate(() => JSON.parse(localStorage.getItem('ind-usage-v1')).extraMinutes);
   check(S, '5 more minutes saved', extra === 5, `extra=${extra}`);
   await page.evaluate(() => {
@@ -260,6 +274,117 @@ async function suiteDesktop(browser, tag) {
     Object.keys(idle.filters).length === 0, JSON.stringify(idle));
 
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+// Found by an adversarial review, each first reproduced against the old code.
+async function suiteReview(browser, tag) {
+  const S = `${tag} review`;
+  const boot = map => engineSource() + `\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, ${JSON.stringify(map)}, {});`;
+
+  // One at a Time with a wrapper that hides only sideways overflow.
+  let { context, page, errors } = await newPage(browser, { initScripts: [boot({ pagedFeed: true })] });
+  await gotoSafe(page, `${IG}/`);
+  await page.addStyleTag({ content: '.layout { overflow-x: hidden; }' });
+  await page.evaluate(() => { window.__INSTA_INJECTOR.updateFilters({ pagedFeed: false }, {}); window.__INSTA_INJECTOR.updateFilters({ pagedFeed: true }, {}); });
+  await page.waitForTimeout(300);
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForTimeout(1200);
+  const sideways = await page.evaluate(() => ({ y: Math.round(window.scrollY), mark: document.querySelector('.layout').getAttribute('data-ind-unclip') }));
+  check(S, 'Skip moves when a wrapper hides only sideways overflow', sideways.y > 400 && sideways.mark === 'xY', JSON.stringify(sideways));
+
+  // Skip with no post on screen marks nothing.
+  await page.evaluate(() => {
+    document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
+    const pad = document.createElement('div'); pad.id = 'tall-top'; pad.style.height = '1500px';
+    document.getElementById('feed').before(pad);
+    window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(500);
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForTimeout(1200);
+  const unseen = await page.evaluate(() => ({ marked: document.querySelectorAll('[data-ind-action]').length, y: Math.round(window.scrollY) }));
+  check(S, 'Skip with no post on screen goes to the first post and marks nothing', unseen.marked === 0 && unseen.y > 400, JSON.stringify(unseen));
+
+  // Switching the mode off takes its marks with it.
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForTimeout(600);
+  const before = await page.evaluate(() => document.querySelectorAll('[data-ind-action]').length);
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ pagedFeed: false }, {}));
+  const after = await page.evaluate(() => ({ marks: document.querySelectorAll('[data-ind-action]').length, unclip: document.querySelectorAll('[data-ind-unclip]').length }));
+  check(S, 'switching One at a Time off removes what it marked', before > 0 && after.marks === 0 && after.unclip === 0, JSON.stringify({ before, after }));
+
+  // Skip and Save follow a window that changes size.
+  await page.evaluate(() => { document.getElementById('tall-top').remove(); window.__INSTA_INJECTOR.updateFilters({ pagedFeed: true }, {}); window.scrollTo(0, 0); });
+  await page.waitForTimeout(400);
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.waitForTimeout(300);
+  const resized = await page.evaluate(() => Math.round(document.querySelector('[data-ind-ui="skip"]').getBoundingClientRect().bottom));
+  check(S, 'Skip stays on screen when the window gets shorter', resized <= 500, String(resized));
+  const size = await page.evaluate(() => { const r = document.querySelector('[data-ind-ui="skip"]').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), border: getComputedStyle(document.querySelector('[data-ind-ui="skip"]')).borderTopWidth }; });
+  check(S, 'Skip is big enough to tap and has an edge', size.h >= 48 && size.w >= 72 && size.border === '1px', JSON.stringify(size));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+
+  // An element the site reuses is judged again.
+  ({ context, page, errors } = await newPage(browser));
+  await gotoSafe(page, `${IG}/`);
+  await expectHidden(S, page, '#post-sponsored', true);
+  await page.evaluate(() => { document.getElementById('post-sponsored').innerHTML = '<header><span>friend</span></header><p>an ordinary post</p>'; });
+  await page.waitForTimeout(400);
+  await expectHidden(S, page, '#post-sponsored', false);
+  await page.evaluate(() => { document.getElementById('post-sponsored').innerHTML = '<header><span>brand</span><span>Sponsored</span></header><p>buy</p>'; });
+  await page.waitForTimeout(400);
+  await expectHidden(S, page, '#post-sponsored', true);
+
+  // Showing an element again keeps what the site itself had set on it.
+  await page.evaluate(() => {
+    const a = document.createElement('a'); a.href = '/shop/'; a.id = 'site-hidden-shop'; a.textContent = 'Shop'; a.style.display = 'none';
+    document.getElementById('feed').appendChild(a);
+  });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ shopping: false }, {}));
+  const kept = await page.evaluate(() => document.getElementById('site-hidden-shop').style.display);
+  check(S, 'switching a filter off leaves what the site itself had hidden', kept === 'none', kept);
+
+  // Scrolling with the keyboard is not a request to play.
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({}, {}));
+  await page.keyboard.press('ArrowDown');
+  const keyPaused = await page.evaluate(async () => {
+    const v = document.getElementById('feed-video');
+    v.play().catch(() => {});
+    await new Promise(r => setTimeout(r, 100));
+    return v.paused;
+  });
+  check(S, 'an arrow key does not let videos autoplay', keyPaused === true, `paused=${keyPaused}`);
+
+  // Messages are left alone.
+  await page.evaluate(() => window.__app.go('/direct/inbox/'));
+  await page.evaluate(() => {
+    const box = document.createElement('div'); box.id = 'chat';
+    box.innerHTML = '<div id="msg-app"><span>Get the app</span></div><div id="msg-threads"><span>Join Threads with me</span></div><a id="msg-link" href="https://l.instagram.com/?u=https%3A%2F%2Fwww.threads.net%2F%40friend">a link</a>';
+    document.getElementById('main').appendChild(box);
+  });
+  await page.waitForTimeout(400);
+  for (const sel of ['#msg-app', '#msg-threads', '#msg-link']) await expectHidden(S, page, sel, false);
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+
+  // help.instagram.com is another site.
+  ({ context, page, errors } = await newPage(browser));
+  await context.route(/^https:\/\/help\.instagram\.com\//, serveFixture);
+  await gotoSafe(page, 'https://help.instagram.com/');
+  await page.waitForTimeout(400);
+  const help = await page.evaluate(() => ({ url: location.href, hidden: document.querySelectorAll('[data-ind-hidden]').length, engine: window.__INSTA_INJECTOR.inspect().engine }));
+  check(S, 'the engine leaves help.instagram.com alone', help.url === 'https://help.instagram.com/' && help.hidden === 0 && help.engine !== 'running', JSON.stringify(help));
+  await context.close();
+
+  // Stopped before the page had a body, the engine stays stopped.
+  ({ context, page, errors } = await newPage(browser, { initScripts: [engineSource() + `\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {}); window.__INSTA_INJECTOR.destroyFilters();`] }));
+  await gotoSafe(page, `${IG}/`);
+  await page.waitForTimeout(400);
+  const stopped = await page.evaluate(() => ({ hidden: document.querySelectorAll('[data-ind-hidden]').length, engine: window.__INSTA_INJECTOR.inspect().engine }));
+  check(S, 'an engine stopped before the page loaded does nothing afterwards', stopped.hidden === 0 && stopped.engine !== 'running', JSON.stringify(stopped));
   await context.close();
 }
 
@@ -473,6 +598,7 @@ async function suiteSearchLoop(browser, tag) {
     try {
       await suiteDesktop(browser, tag);
       await suitePaged(browser, tag);
+      await suiteReview(browser, tag);
       await suitePhone(browser, tag);
       await suiteFollowingLoop(browser, tag);
       await suiteSearchLoop(browser, tag);
