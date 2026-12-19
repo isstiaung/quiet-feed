@@ -201,19 +201,21 @@ async function suitePagedList(browser, tag) {
   const { context, page, errors } = await newPage(browser, { before: ['window.__listTimeline = true;'] });
   await gotoSafe(page, `${X}/home`);
   await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: true }, {}));
-  await page.waitForFunction(() => document.getElementById('li-2').getBoundingClientRect().height >= window.innerHeight, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForFunction(() => document.getElementById('li-2').getBoundingClientRect().height >= window.innerHeight - 53, null, { timeout: 4000 }).catch(() => {});
   await page.waitForTimeout(200);
   const layout = await page.evaluate(() => {
     const items = Array.from(document.querySelectorAll('#x-list > li')).filter(li => li.querySelector('article') && li.getClientRects().length);
     return {
       mode: window.__INSTA_INJECTOR.inspect().feedMode,
       viewport: window.innerHeight,
+      bar: getComputedStyle(document.documentElement).getPropertyValue('--ind-feed-top').trim(),
       heights: items.map(li => Math.round(li.getBoundingClientRect().height)),
       tops: items.map(li => Math.round(li.getBoundingClientRect().top + window.scrollY)),
       align: items.map(li => getComputedStyle(li).scrollSnapAlign),
     };
   });
-  check(S, 'each post in the list fills the screen', layout.mode === 'paged' && layout.heights.length === 3 && layout.heights.every(h => h >= layout.viewport), JSON.stringify(layout));
+  check(S, 'each post in the list fills the screen', layout.mode === 'paged' && layout.heights.length === 3 && layout.heights.every(h => h === layout.viewport - 53), JSON.stringify(layout));
+  check(S, 'the bar X keeps over the feed is measured', layout.bar === '53px', layout.bar);
   check(S, 'the posts do not overlap', layout.tops.every((t, i) => i === 0 || t >= layout.tops[i - 1] + layout.heights[i - 1]), JSON.stringify(layout));
   check(S, 'scrolling rests on each post', layout.align.every(a => /start/.test(a)), JSON.stringify(layout.align));
   const box = await page.evaluate(() => ({ overflow: getComputedStyle(document.getElementById('x-list-box')).overflowY, mark: document.getElementById('x-list-box').hasAttribute('data-ind-unclip') }));
@@ -224,19 +226,28 @@ async function suitePagedList(browser, tag) {
   const top = await page.evaluate(() => ({ y: Math.round(window.scrollY), compose: Math.round(document.getElementById('x-compose').getBoundingClientRect().top) }));
   check(S, 'the box you write in, above the first post, stays reachable', top.y === 0 && top.compose >= 0, JSON.stringify(top));
 
+  const placed = await page.evaluate(() => {
+    const r = sel => document.querySelector(sel).getBoundingClientRect();
+    const skip = r('[data-ind-ui="skip"]'), save = r('[data-ind-ui="save"]'), post = r('#li-1 article'), item = r('#li-1');
+    return { skipTop: Math.round(skip.top), saveTop: Math.round(save.top), postBottom: Math.round(post.bottom), skipRight: Math.round(skip.right), saveRight: Math.round(save.right), itemRight: Math.round(item.right), viewport: window.innerHeight };
+  });
+  check(S, 'Skip and Save sit just under the post, at its right edge', placed.skipTop >= placed.postBottom && placed.skipTop - placed.postBottom < 20 &&
+    placed.saveTop === placed.skipTop && placed.itemRight - placed.skipRight === 16 && placed.saveRight < placed.skipRight, JSON.stringify(placed));
+
   await page.click('[data-ind-ui="skip"]');
-  await page.waitForFunction(() => Math.abs(document.getElementById('li-2').getBoundingClientRect().top) < 3, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForFunction(() => Math.abs(document.getElementById('li-2').getBoundingClientRect().top - 53) < 3, null, { timeout: 4000 }).catch(() => {});
   await page.waitForTimeout(400); // let the smooth scroll come to rest
   const skipped = await page.evaluate(() => ({
     first: document.getElementById('li-1').getAttribute('data-ind-action'),
     top: Math.round(document.getElementById('li-2').getBoundingClientRect().top),
   }));
-  check(S, 'Skip moves to the next post in the list', skipped.first === 'skip' && Math.abs(skipped.top) < 3, JSON.stringify(skipped));
+  check(S, 'Skip moves to the next post in the list', skipped.first === 'skip' && Math.abs(skipped.top - 53) < 3, JSON.stringify(skipped));
+  check(S, 'the next post lands under the bar, not behind it', skipped.top >= 52, JSON.stringify(skipped));
 
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
   await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
   await page.click('[data-ind-ui="save"]');
-  await page.waitForFunction(() => Math.abs(document.getElementById('li-2').getBoundingClientRect().top) < 3, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForFunction(() => Math.abs(document.getElementById('li-2').getBoundingClientRect().top - 53) < 3, null, { timeout: 4000 }).catch(() => {});
   const saved = await page.evaluate(() => ({
     mark: document.getElementById('li-1').getAttribute('data-ind-action'),
     presses: window.__saves || 0,

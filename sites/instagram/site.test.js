@@ -318,6 +318,14 @@ async function suitePaged(browser, tag) {
   }));
   check(S, 'the top of the feed, above the first post, can be rested on', top.y === 0 && top.stories >= 0 && top.marker, JSON.stringify(top));
 
+  const placed = await page.evaluate(() => {
+    const first = Array.from(document.querySelectorAll('main article')).find(a => a.getClientRects().length);
+    const skip = document.querySelector('[data-ind-ui="skip"]').getBoundingClientRect();
+    const last = Array.from(first.children).filter(c => c.getClientRects().length).pop().getBoundingClientRect();
+    return { skipTop: Math.round(skip.top), contentBottom: Math.round(last.bottom), viewport: window.innerHeight, skipRight: Math.round(skip.right), postRight: Math.round(first.getBoundingClientRect().right) };
+  });
+  check(S, 'Skip sits just under the post, not in the corner of the screen', placed.skipTop >= placed.contentBottom && placed.skipTop - placed.contentBottom < 20 && placed.postRight - placed.skipRight === 16, JSON.stringify(placed));
+
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.click('[data-ind-ui="skip"]');
   await page.waitForFunction(id => { const el = document.getElementById(id); return el && Math.abs(el.getBoundingClientRect().top) < 3; }, layout.ids[1], { timeout: 4000 }).catch(() => {});

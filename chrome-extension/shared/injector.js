@@ -43,6 +43,7 @@
   const MODE_ATTR = 'data-ind-feed-mode';
   const ACTION_ATTR = 'data-ind-action';
   const UNCLIP_ATTR = 'data-ind-unclip';
+  const FEED_TOP_VAR = '--ind-feed-top';
   const NARROW_QUERY = '(max-width: 767px)';
   const GESTURE_WINDOW_MS = 3000;
   const MAX_TEXT_LENGTH = 80;
@@ -249,9 +250,13 @@
     // Where a site lays its items out itself and only follows the size of
     // what is inside them, `stretch` names the part to make a screen tall.
     const tall = plan.paged.stretch ? item + ' ' + plan.paged.stretch : item;
-    return on + ' { scroll-snap-type: y mandatory !important; }\n' +
+    // --ind-feed-top is the height of a bar the site keeps over the top of
+    // the feed (see measureFeedTop). Items rest just under it, and a screen
+    // is what is left below it.
+    const bar = 'var(' + FEED_TOP_VAR + ', 0px)';
+    return on + ' { scroll-snap-type: y mandatory !important; scroll-padding-top: ' + bar + ' !important; }\n' +
       item + ' { scroll-snap-align: start !important; scroll-snap-stop: always !important; }\n' +
-      tall + ' { min-height: 100vh !important; min-height: 100dvh !important; ' +
+      tall + ' { min-height: calc(100vh - ' + bar + ') !important; min-height: calc(100dvh - ' + bar + ') !important; ' +
       'box-sizing: border-box !important; }\n' +
       on + ' [' + UNCLIP_ATTR + '] { overflow: clip !important; }';
   }
@@ -278,6 +283,80 @@
         p.setAttribute(UNCLIP_ATTR, '');
       }
     }
+  }
+
+  // A bar the site keeps over the top of the feed (X's tabs, a phone
+  // layout's header) covers the top of whatever scrolls under it. Its height
+  // is measured so items come to rest below it, not behind it.
+  let feedTopPx = 0;
+  let feedTopMeasuredAt = 0;
+  function measureFeedTop() {
+    if (!pagedOn()) return;
+    const now = Date.now();
+    if (now - feedTopMeasuredAt < 400) return;
+    feedTopMeasuredAt = now;
+    const item = pagedItems()[0];
+    if (!item) return;
+    const rect = item.getBoundingClientRect();
+    let px = 0;
+    let p = safe(() => document.elementFromPoint(rect.left + rect.width / 2, 2));
+    for (; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.hasAttribute(UI_ATTR) || item.contains(p) || p.contains(item)) break;
+      const position = getComputedStyle(p).position;
+      if (position !== 'fixed' && position !== 'sticky') continue;
+      const bar = p.getBoundingClientRect();
+      if (bar.top <= 2 && bar.bottom > 0 && bar.bottom <= root.innerHeight * 0.3) px = Math.round(bar.bottom);
+      break;
+    }
+    if (px === feedTopPx) return;
+    feedTopPx = px;
+    document.documentElement.style.setProperty(FEED_TOP_VAR, px + 'px');
+  }
+
+  // Where an item's own content ends. An item is stretched to fill the
+  // screen, so its box says nothing; what is inside it does. Parts laid over
+  // the item (a link covering the whole post) are not content.
+  function contentBottom(el, depth) {
+    const parts = Array.prototype.filter.call(el.children, child => {
+      if (child.hasAttribute(UI_ATTR) || !child.getClientRects().length) return false;
+      const position = getComputedStyle(child).position;
+      return position !== 'absolute' && position !== 'fixed';
+    });
+    if (!parts.length) return el.getBoundingClientRect().bottom;
+    if (parts.length === 1 && depth < 4) return contentBottom(parts[0], depth + 1);
+    return Math.max.apply(null, parts.map(part => part.getBoundingClientRect().bottom));
+  }
+
+  // Skip and Save sit just under the post on screen, at its right edge.
+  // When the post is taller than the screen they stay near the bottom of it.
+  const BUTTONS_LOWEST = 88;
+  function placeButtons() {
+    if (!skipEl) return;
+    const height = skipEl.offsetHeight || 40;
+    const lowest = root.innerHeight - BUTTONS_LOWEST - height;
+    let top = lowest;
+    let right = 16;
+    const current = pagedOn() ? currentItem(pagedItems()) : null;
+    if (current) {
+      const rect = current.getBoundingClientRect();
+      const tall = plan.paged.stretch ? safe(() => current.querySelector(':scope ' + plan.paged.stretch)) : null;
+      const under = contentBottom(tall || current, 0) + 8;
+      top = Math.max(feedTopPx + 8, Math.min(under, lowest));
+      right = Math.max(16, Math.round(root.innerWidth - rect.right) + 16);
+    }
+    for (const [el, shift] of [[skipEl, 0], [saveEl, 80]]) {
+      if (!el) continue;
+      el.style.top = Math.round(top) + 'px';
+      el.style.bottom = 'auto';
+      el.style.right = (right + shift) + 'px';
+    }
+  }
+
+  let placeQueued = false;
+  function onScroll() {
+    if (!skipEl || placeQueued) return;
+    placeQueued = true;
+    requestAnimationFrame(() => { placeQueued = false; safe(placeButtons); });
   }
 
   function pagedOn() {
@@ -382,8 +461,11 @@
         html.appendChild(feedTopEl);
       }
       if (!on && feedTopEl) { feedTopEl.remove(); feedTopEl = null; }
-      if (on) unclipFeed();
+      if (on) { unclipFeed(); measureFeedTop(); }
       else {
+        feedTopPx = 0;
+        feedTopMeasuredAt = 0;
+        html.style.removeProperty(FEED_TOP_VAR);
         unclippedFor = null;
         document.querySelectorAll('[' + UNCLIP_ATTR + ']').forEach(el => el.removeAttribute(UNCLIP_ATTR));
       }
@@ -394,6 +476,7 @@
         html.appendChild(saveEl);
       }
       if (!canSave && saveEl) { saveEl.remove(); saveEl = null; }
+      if (on) placeButtons();
     });
   }
 
@@ -805,6 +888,8 @@
         pending.clear();
         fullPass();
         unclipFeed();
+        measureFeedTop();
+        placeButtons();
         return;
       }
       const roots = new Set();
@@ -821,6 +906,8 @@
       roots.forEach(processRoot);
       applyCutoffs();
       unclipFeed();
+      measureFeedTop();
+      placeButtons();
     });
   }
 
@@ -1479,6 +1566,7 @@
     document.addEventListener('visibilitychange', onVisibility);
     root.addEventListener('popstate', checkUrl);
     root.addEventListener('resize', onResize);
+    root.addEventListener('scroll', onScroll, { passive: true });
     safe(() => root.navigation.addEventListener('currententrychange', checkUrl));
   }
 
@@ -1491,6 +1579,7 @@
     document.removeEventListener('visibilitychange', onVisibility);
     root.removeEventListener('popstate', checkUrl);
     root.removeEventListener('resize', onResize);
+    root.removeEventListener('scroll', onScroll);
     safe(() => root.navigation.removeEventListener('currententrychange', checkUrl));
   }
 
