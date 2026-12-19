@@ -634,6 +634,43 @@ async function suitePaged(browser, tag) {
   const went = await page.evaluate(() => ({ end: window.__INSTA_INJECTOR.inspect().feedEnd, top: Math.round(document.getElementById('late-post').getBoundingClientRect().top) }));
   check(S, 'when the site loads more in time, Skip goes on to it', went.end === 'open' && Math.abs(went.top) < 3, JSON.stringify(went));
   await page.evaluate(() => { const w = document.getElementById('late-wrap'); if (w) w.remove(); });
+
+  // A post taller than the screen. Wherever you are in it, Skip and Save
+  // stay off the post's own bookmark; at its end they rest below the post.
+  const tallRun = await page.evaluate(async () => {
+    const post = document.getElementById('post-normal');
+    const video = document.getElementById('feed-video');
+    video.style.display = 'block';
+    video.style.height = Math.round(innerHeight * 1.3) + 'px';
+    post.scrollIntoView({ block: 'start' });
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    await wait(300);
+    const own = () => document.getElementById('save-normal').getBoundingClientRect();
+    const buttons = () => ['skip', 'save'].map(n => document.querySelector('[data-ind-ui="' + n + '"]').getBoundingClientRect());
+    const hits = [];
+    let steps = 0;
+    const end = () => Math.round(post.getBoundingClientRect().bottom - innerHeight);
+    while (end() > 0 && steps < 80) {
+      window.scrollBy(0, Math.min(40, end()));
+      await wait(70);
+      steps++;
+      const o = own();
+      if (o.bottom < 0 || o.top > innerHeight) continue;
+      for (const b of buttons()) {
+        if (b.left < o.right && b.right > o.left && b.top < o.bottom && b.bottom > o.top) hits.push({ step: steps, ownTop: Math.round(o.top), buttonTop: Math.round(b.top) });
+      }
+    }
+    await wait(200);
+    const o = own();
+    const [skip] = buttons();
+    const out = { steps, hits, atEnd: { ownBottom: Math.round(o.bottom), skipTop: Math.round(skip.top), skipBottom: Math.round(skip.bottom), screen: innerHeight, postBottom: Math.round(post.getBoundingClientRect().bottom) } };
+    video.style.display = '';
+    video.style.height = '';
+    return out;
+  });
+  check(S, 'on a post taller than the screen, Skip and Save never cover the post\'s own bookmark', tallRun.steps > 5 && tallRun.hits.length === 0, JSON.stringify(tallRun).slice(0, 600));
+  check(S, 'at the end of a tall post, Skip and Save rest below it, clear of the bottom of the screen',
+    tallRun.atEnd.skipTop >= tallRun.atEnd.ownBottom && tallRun.atEnd.skipBottom <= tallRun.atEnd.screen - 88 + 1, JSON.stringify(tallRun.atEnd));
   await page.evaluate(ids => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById(ids[1]).scrollIntoView({ block: 'start' }); }, layout.ids);
   await page.waitForTimeout(300);
 
