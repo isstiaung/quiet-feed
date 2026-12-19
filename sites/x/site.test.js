@@ -2,7 +2,7 @@
  * X (Twitter) filter tests in Chromium and WebKit against fixtures/mock.html.
  */
 const { chromium, webkit } = require('playwright');
-const { X, X_URL, engineSource, serveXFixture, createReporter, gotoSafe, hidden, text, toast } = require('../../tests/helpers');
+const { X, X_URL, engineSource, serveXFixture, createReporter, gotoSafe, hidden, text, toast, browsersToTest } = require('../../tests/helpers');
 
 // The daily limit is off to start; these suites switch it on to test it.
 const BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, { dailyLimit: true, xDailyLimit: true }, {});';
@@ -377,7 +377,7 @@ async function suiteTabLoop(browser, tag) {
 }
 
 (async () => {
-  for (const [tag, type] of [['chromium', chromium], ['webkit', webkit]]) {
+  for (const [tag, type] of browsersToTest({ chromium, webkit })) {
     const browser = await type.launch();
     try {
       await suiteX(browser, tag);

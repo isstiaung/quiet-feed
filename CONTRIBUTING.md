@@ -14,6 +14,8 @@ npm test
 
 `npm test` checks that generated files are current, runs the Instagram and X
 tests in Chromium and WebKit, then loads the real extension in Chromium.
+The suites run side by side, one process per browser; `TEST_JOBS=1 npm test`
+runs them one after another, which is easier to read when one fails.
 
 ## The one rule: edit `shared/` and `sites/`, then sync
 
