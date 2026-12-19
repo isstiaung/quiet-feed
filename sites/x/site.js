@@ -37,8 +37,8 @@
     {
       id: 'xFollowingTab',
       group: 'feed',
-      label: 'Following Feed',
-      description: 'Open the Following tab instead of For you, and hide For you',
+      label: 'Open Following Feed',
+      description: 'The Following tab instead of For you, with For you hidden',
       defaultEnabled: true,
       js: {
         selectors: [
@@ -56,8 +56,8 @@
     {
       id: 'xAds',
       kind: 'ad',
-      label: 'Ads',
-      description: 'Hide promoted posts',
+      label: 'Hide Ads',
+      description: 'Promoted posts',
       defaultEnabled: true,
       css: [
         'div[data-testid="cellInnerDiv"]:has([data-testid="placementTracking"])',
@@ -75,8 +75,8 @@
     {
       id: 'xWhoToFollow',
       kind: 'suggested_account',
-      label: 'Who to Follow',
-      description: 'Hide follow suggestions in the timeline and sidebar',
+      label: 'Hide Who to Follow',
+      description: 'Follow suggestions in the timeline and sidebar',
       defaultEnabled: true,
       css: [
         'aside[aria-label="Who to follow"]',
@@ -100,8 +100,8 @@
     },
     {
       id: 'xTrends',
-      label: 'Trends',
-      description: 'Hide "What\'s happening" and the Explore feed. Search still works',
+      label: 'Hide Trends',
+      description: '"What\'s happening" and the Explore feed. Search still works',
       defaultEnabled: true,
       blockedMessage: 'Trends are blocked',
       css: [
@@ -125,8 +125,8 @@
     },
     {
       id: 'xGrokPremium',
-      label: 'Grok & Premium',
-      description: 'Hide Grok buttons and Premium upsells',
+      label: 'Hide Grok & Premium',
+      description: 'Grok buttons and Premium upsells',
       defaultEnabled: true,
       css: [
         'a[href="/i/grok"]',
@@ -145,8 +145,8 @@
     },
     {
       id: 'xCounts',
-      label: 'Engagement Counts',
-      description: 'Hide reply, repost, like, view and follower counts',
+      label: 'Hide Engagement Counts',
+      description: 'Reply, repost, like, view and follower counts',
       defaultEnabled: true,
       css: [
         '[role="group"] [data-testid="app-text-transition-container"]',
@@ -164,8 +164,8 @@
     },
     {
       id: 'xBadges',
-      label: 'Notification Badges',
-      description: 'Hide unread counts and the count in the tab title',
+      label: 'Hide Notification Badges',
+      description: 'Unread counts and the count in the tab title',
       defaultEnabled: true,
       css: [
         'a[href="/notifications"] [aria-label*="unread"]',
@@ -187,8 +187,8 @@
     {
       id: 'xAutoplay',
       group: 'feed',
-      label: 'Autoplay',
-      description: 'Stop videos from playing until you tap them',
+      label: 'Stop Autoplay',
+      description: 'Videos stay paused until you tap them',
       defaultEnabled: true,
       features: ['pauseAutoplay'],
     },
@@ -197,7 +197,8 @@
       group: 'time',
       label: 'Daily Time Limit',
       description: 'Show a stop screen once your daily time is up. Messages stay open',
-      defaultEnabled: true,
+      // Off to start: someone who installs a filter has not asked for a timer.
+      defaultEnabled: false,
       features: ['dailyLimit'],
       setting: {
         key: 'xDailyLimitMinutes',

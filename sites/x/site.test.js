@@ -4,7 +4,8 @@
 const { chromium, webkit } = require('playwright');
 const { X, X_URL, engineSource, serveXFixture, createReporter, gotoSafe, hidden, text, toast } = require('../../tests/helpers');
 
-const BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
+// The daily limit is off to start; these suites switch it on to test it.
+const BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, { dailyLimit: true, xDailyLimit: true }, {});';
 const report = createReporter();
 const check = report.check;
 
@@ -117,7 +118,7 @@ async function suiteX(browser, tag) {
   });
   await gotoSafe(page, `${X}/home`);
   check(S, 'no overlay below the X limit', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
-  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({}, { xDailyLimitMinutes: 15 }));
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xDailyLimit: true }, { xDailyLimitMinutes: 15 }));
   const limitText = await text(page, '[data-ind-ui="limit"]');
   check(S, 'overlay at the X limit says X', limitText && limitText.includes('on X today'), limitText);
   await page.click('text=Open messages');

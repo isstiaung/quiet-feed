@@ -12,7 +12,8 @@ const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSaf
 const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript } = require('../../tests/.compiled/utils/filterBridge.js');
 const mobile = require('../../tests/.compiled/utils/filters.js');
 
-const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
+// The daily limit is off to start; these suites switch it on to test it.
+const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, { dailyLimit: true, xDailyLimit: true }, {});';
 const redirectedFrom = page => page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-ind-redirected-from'), snap: window.__INSTA_INJECTOR.inspect().redirectedFrom }));
 const report = createReporter();
 const check = report.check;

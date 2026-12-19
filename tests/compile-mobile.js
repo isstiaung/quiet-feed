@@ -26,6 +26,7 @@ execFileSync(tsc, [
   '--allowJs',
   'src/utils/filterBridge.ts',
   'src/utils/filters.ts',
+  'src/utils/theme.ts',
   'src/generated/sharedEngine.ts',
   'src/generated/filters.js',
   'src/generated/rotReport.ts',

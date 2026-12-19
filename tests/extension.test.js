@@ -74,19 +74,24 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     const rows = await popup.$$eval('.filter-row', els => els.length);
     check('popup lists every filter', rows === filterCount, `rows=${rows}`);
     check('popup has minutes picker', !!(await popup.$('.filter-setting select')), 'no select');
+    // The daily limit is off to start, and its minutes can't be picked until it is on.
+    const limitSwitch = await popup.$('input[aria-label="Daily Time Limit"]');
+    check('the daily limit starts off', !(await limitSwitch.evaluate(el => el.checked)) && await popup.$eval('.filter-setting select', el => el.disabled), 'on');
+    await limitSwitch.evaluate(el => el.click());
+    await popup.waitForTimeout(300);
     const siteTabs = await popup.$$eval('.site-tab', els => els.map(e => e.textContent + ':' + e.getAttribute('aria-selected')));
     check('popup has a switch between the sites, on the first one away from both', siteTabs.join(',') === 'Instagram:true,X:false', siteTabs.join(','));
     const visible = () => popup.$$eval('.filter-row', els => els.filter(e => e.offsetParent).map(e => e.querySelector('input').getAttribute('aria-label')));
     const igRows = await visible();
-    check('popup shows one site\'s filters at a time', igRows.includes('Reels') && !igRows.includes('Trends'), igRows.join(','));
+    check('popup shows one site\'s filters at a time', igRows.includes('Hide Reels') && !igRows.includes('Hide Trends'), igRows.join(','));
     const sections = await popup.$$eval('#panel-instagram .group', els => els.map(e => e.querySelector('.group-heading').textContent + ':' + e.querySelectorAll('.filter-row').length));
-    check('popup sorts filters into Hide, Your feed and Time', /^Hide:\d+,Your feed:3,Time:1$/.test(sections.join(',')), sections.join(','));
+    check('popup sorts filters into On the page, Your feed and Time', /^On the page:\d+,Your feed:3,Time:1$/.test(sections.join(',')), sections.join(','));
 
     // The two buttons act on the site that is showing, and only on it.
     const read = () => worker.evaluate(() => new Promise(r => chrome.storage.sync.get(['enabledFilters', 'filterSettings'], r)));
     await popup.click('#tab-x');
     const xRows = await visible();
-    check('the switch changes site', xRows.includes('Trends') && !xRows.includes('Reels'), xRows.join(','));
+    check('the switch changes site', xRows.includes('Hide Trends') && !xRows.includes('Hide Reels'), xRows.join(','));
     check('Back to defaults is off when nothing was changed', await popup.$eval('#defaults', el => el.disabled), 'enabled');
     await popup.click('#all-off');
     await popup.waitForTimeout(300);
@@ -98,18 +103,18 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     check('Back to defaults restores the shown site', saved.xAds === true && saved.xPagedFeed === false && await popup.$eval('#all-off', el => !el.disabled), JSON.stringify(saved));
     await popup.reload();
     await popup.waitForTimeout(300);
-    check('popup reopens on the site looked at last', (await visible()).includes('Trends'), 'not X');
+    check('popup reopens on the site looked at last', (await visible()).includes('Hide Trends'), 'not X');
     await popup.click('#tab-instagram');
     await popup.screenshot({ path: path.join(OUT, 'popup.png'), fullPage: true });
 
     // Turning Ads off in the popup updates the open Instagram tab live
     await page.goto(`${IG}/?variant=following`);
     await page.waitForTimeout(500);
-    const adsToggle = await popup.$('input[aria-label="Ads"]');
+    const adsToggle = await popup.$('input[aria-label="Hide Ads"]');
     await adsToggle.evaluate(el => el.click());
     await page.waitForTimeout(600);
     check('popup toggle reveals ads live', (await hidden(page, '#post-sponsored')) === false, 'still hidden');
-    await (await popup.$('input[aria-label="Ads"]')).evaluate(el => el.click());
+    await (await popup.$('input[aria-label="Hide Ads"]')).evaluate(el => el.click());
     await page.waitForTimeout(600);
     check('popup keeps the same toggle element', await adsToggle.evaluate(el => el.isConnected), 'list was rebuilt');
     check('popup toggle hides ads again', (await hidden(page, '#post-sponsored')) === true, 'visible');
@@ -148,12 +153,12 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
         list.scrollHeight > list.clientHeight;
     });
     check('popup fits in 600px with the footer on screen', fits, 'popup overflows');
-    const adsCount = await status.$eval('input[aria-label="Ads"]', el => {
+    const adsCount = await status.$eval('input[aria-label="Hide Ads"]', el => {
       const pill = el.closest('.filter-row').querySelector('.filter-count');
       return pill.hidden ? '' : pill.textContent;
     });
     check('popup shows a count beside Ads', adsCount === '2 hidden', adsCount);
-    const xCount = await status.$eval('input[aria-label="Trends"]', el => el.closest('.filter-row').querySelector('.filter-count').hidden);
+    const xCount = await status.$eval('input[aria-label="Hide Trends"]', el => el.closest('.filter-row').querySelector('.filter-count').hidden);
     check('popup shows no counts for the other site', xCount === true, 'count visible');
     const steady = await status.evaluate(async () => {
       const top = () => Math.round(document.getElementById('filters-list').getBoundingClientRect().top);
@@ -165,11 +170,11 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
       return { before, other, after: top(), text };
     });
     check('the list stays put when the site is switched, and the other site shows no counts', steady.before === steady.other && steady.other === steady.after && steady.text.startsWith('X settings'), JSON.stringify(steady));
-    await (await status.$('input[aria-label="Ads"]')).evaluate(el => el.click());
+    await (await status.$('input[aria-label="Hide Ads"]')).evaluate(el => el.click());
     await status.waitForTimeout(900);
-    check('popup count clears when the filter is turned off', await status.$eval('input[aria-label="Ads"]',
+    check('popup count clears when the filter is turned off', await status.$eval('input[aria-label="Hide Ads"]',
       el => el.closest('.filter-row').querySelector('.filter-count').hidden), 'count still visible');
-    await (await status.$('input[aria-label="Ads"]')).evaluate(el => el.click());
+    await (await status.$('input[aria-label="Hide Ads"]')).evaluate(el => el.click());
     await status.waitForTimeout(900);
     await status.screenshot({ path: path.join(OUT, 'popup-status.png'), fullPage: true });
     await status.close();

@@ -2,6 +2,8 @@ import React, { useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { Reporter } from '../utils/report/reporter';
 import { pairMessage, syncLine } from '../utils/report/text';
+import { useStyles } from '../theme';
+import type { Theme } from '../utils/theme';
 
 interface Props {
   reporter: Reporter;
@@ -20,6 +22,7 @@ export default function ReportSettings({ reporter }: Props) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [styles, t] = useStyles(makeStyles);
 
   const pair = async () => {
     setBusy(true);
@@ -56,8 +59,8 @@ export default function ReportSettings({ reporter }: Props) {
               setError('');
               void reporter.setEnabled(value);
             }}
-            trackColor={{ false: '#dbdbdb', true: '#0F766E' }}
-            thumbColor="#ffffff"
+            trackColor={{ false: t.trackOff, true: t.accent }}
+            thumbColor={t.thumb}
             accessibilityLabel="Send to my Rot Report server"
           />
         </View>
@@ -72,7 +75,7 @@ export default function ReportSettings({ reporter }: Props) {
               value={server}
               onChangeText={setServer}
               placeholder="rotreport.example.com"
-              placeholderTextColor="#a8a8a8"
+              placeholderTextColor={t.placeholder}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
@@ -84,7 +87,7 @@ export default function ReportSettings({ reporter }: Props) {
               value={code}
               onChangeText={setCode}
               placeholder="ABCDE-12345"
-              placeholderTextColor="#a8a8a8"
+              placeholderTextColor={t.placeholder}
               autoCapitalize="characters"
               autoCorrect={false}
               accessibilityLabel="Pairing code"
@@ -95,7 +98,7 @@ export default function ReportSettings({ reporter }: Props) {
               onPress={pair}
               disabled={busy}
               accessibilityRole="button">
-              {busy ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.primaryText}>Pair this phone</Text>}
+              {busy ? <ActivityIndicator color={t.onAccent} /> : <Text style={styles.primaryText}>Pair this phone</Text>}
             </TouchableOpacity>
           </View>
         ) : null}
@@ -138,7 +141,7 @@ export default function ReportSettings({ reporter }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (t: Theme) => StyleSheet.create({
   sectionHeader: {
     paddingHorizontal: 16,
     paddingTop: 20,
@@ -147,42 +150,43 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.6,
     textTransform: 'uppercase',
-    color: '#0F766E',
+    color: t.accentText,
   },
   row: {
-    backgroundColor: '#ffffff',
+    backgroundColor: t.surface,
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#efefef',
+    borderBottomColor: t.lineSoft,
   },
   rowMain: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   info: { flex: 1, marginRight: 12 },
-  label: { fontSize: 16, fontWeight: '500', color: '#262626' },
-  desc: { fontSize: 13, color: '#8e8e8e', marginTop: 2 },
-  status: { fontSize: 13, color: '#262626', marginTop: 10 },
+  label: { fontSize: 15, fontWeight: '500', color: t.text },
+  desc: { fontSize: 13, color: t.muted, marginTop: 2 },
+  status: { fontSize: 13, color: t.text, marginTop: 10 },
   form: { marginTop: 12 },
-  fieldLabel: { fontSize: 13, color: '#8e8e8e', marginBottom: 4, marginTop: 8 },
+  fieldLabel: { fontSize: 13, color: t.muted, marginBottom: 4, marginTop: 8 },
   input: {
     borderWidth: 1,
-    borderColor: '#dbdbdb',
+    borderColor: t.line,
     borderRadius: 8,
+    minHeight: 48,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
-    color: '#262626',
-    backgroundColor: '#fafafa',
+    color: t.text,
+    backgroundColor: t.sunken,
   },
-  error: { fontSize: 13, color: '#B42318', marginTop: 8 },
+  error: { fontSize: 13, color: t.danger, marginTop: 8 },
   buttons: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  button: { minHeight: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
-  primary: { backgroundColor: '#0F766E', marginTop: 12 },
-  primaryText: { color: '#ffffff', fontSize: 16, fontWeight: '600' },
-  secondary: { borderWidth: 1, borderColor: '#dbdbdb', backgroundColor: '#ffffff' },
-  secondaryText: { color: '#262626', fontSize: 15, fontWeight: '500' },
-  dangerText: { color: '#B42318', fontSize: 15, fontWeight: '500' },
+  button: { minHeight: 48, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  primary: { backgroundColor: t.accent, marginTop: 12 },
+  primaryText: { color: t.onAccent, fontSize: 16, fontWeight: '600' },
+  secondary: { borderWidth: 1, borderColor: t.line, backgroundColor: t.surface },
+  secondaryText: { color: t.text, fontSize: 15, fontWeight: '500' },
+  dangerText: { color: t.danger, fontSize: 15, fontWeight: '500' },
   disabled: { opacity: 0.6 },
-  paired: { fontSize: 14, color: '#262626' },
-  hint: { fontSize: 12, color: '#8e8e8e', marginTop: 8 },
-  link: { marginTop: 10, minHeight: 44, justifyContent: 'center' },
+  paired: { fontSize: 14, color: t.text },
+  hint: { fontSize: 13, color: t.muted, marginTop: 8 },
+  link: { marginTop: 10, minHeight: 48, justifyContent: 'center' },
 });

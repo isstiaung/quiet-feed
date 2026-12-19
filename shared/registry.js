@@ -69,7 +69,7 @@
 
   // Sections of the settings list, in the order they are shown.
   const GROUPS = [
-    { id: 'hide', label: 'Hide' },
+    { id: 'hide', label: 'On the page' },
     { id: 'feed', label: 'Your feed' },
     { id: 'time', label: 'Time' },
   ];
