@@ -152,6 +152,12 @@ ordinary tests and nothing else. To try the release build without
 publishing, for example after changing the workflow, run it by hand from
 the Actions tab or with `gh workflow run release.yml --ref <your-branch>`.
 
+The Android build keeps Gradle's files between runs, which roughly halves
+it. A tag's build can only read a cache saved on `main`, and GitHub deletes
+a cache nobody has used for a week, so before a release that follows a quiet
+spell or a change to the app's packages, run the workflow by hand on `main`
+once (`gh workflow run release.yml --ref main`) if you want the fast build.
+
 Once per repository, the Android signing key has to exist and GitHub needs
 a copy:
 
