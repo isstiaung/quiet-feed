@@ -11,6 +11,24 @@ import type { CollectorConfig } from './reporter';
 
 const HANDLE = '__QF_RR';
 
+/**
+ * Save in One at a Time. Once the collector can keep a save (recordSave,
+ * from Rot Report core 0.1.8), the engine offers each saved post to it; the
+ * collector answers true only when it has recorded the save, and the engine
+ * presses the site's own bookmark otherwise. With an older collector, or
+ * none running, the engine is told there is no one to offer saves to.
+ */
+function saverCall(): string {
+  return `try {
+    var inj = window.__INSTA_INJECTOR;
+    var rr = window.${HANDLE};
+    if (inj && inj.setSaver) inj.setSaver(rr && typeof rr.recordSave === 'function' ? function (post) {
+      var c = window.${HANDLE};
+      return Promise.resolve(!!c && typeof c.recordSave === 'function' && c.recordSave({ item_id: post.id, url: post.url, at: Date.now() }) === true);
+    } : null);
+  } catch (e) {}`;
+}
+
 function literal(value: unknown): string {
   // Line separator characters end a line in older script parsers.
   return JSON.stringify(value)
@@ -34,7 +52,8 @@ export function buildCollectorScript(config: CollectorConfig, onScreen: boolean)
   return `
 (function () {
   try {
-    if (window.${HANDLE}) return;
+    // The engine may load after the collector: each run tells it again.
+    if (window.${HANDLE}) { ${saverCall()} return; }
     var hosts = ${literal(hosts)};
     var here = String(location.hostname || '').toLowerCase();
     var onSite = location.protocol === 'https:' && hosts.some(function (host) {
@@ -63,6 +82,7 @@ ${COLLECTOR_SOURCE}
       if (!document.documentElement) return false;
       try {
         collector.start();
+        ${saverCall()}
         var refused = (collector.debug().rejected_definitions || []).map(function (r) { return r.id; });
         if (refused.length) send({ rr: 1, kind: 'rejected', ids: refused });
       } catch (e) {
@@ -102,5 +122,5 @@ export function buildCollectorUpdateScript(config: CollectorConfig): string {
 
 /** Stops collecting on a page that is already open. */
 export function buildCollectorStopScript(): string {
-  return call(`c.stop(); delete window.${HANDLE};`);
+  return `try { var c = window.${HANDLE}; if (c) { c.stop(); delete window.${HANDLE}; } } catch (e) {} ${saverCall()} true;`;
 }
