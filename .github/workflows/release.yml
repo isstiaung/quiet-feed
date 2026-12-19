@@ -45,13 +45,32 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          # Nearly all of this job's time is the Android build. Gradle's
-          # downloads and its build cache are kept between runs, keyed on
-          # the app's dependencies.
-          cache: gradle
-          cache-dependency-path: |
-            mobile/package-lock.json
-            mobile/app.json
+
+      # Nearly all of this job's time is the Android build. Gradle's downloads
+      # and its build cache are kept between runs. The key is made from the
+      # app's packages alone, not from any file that holds the version: a
+      # release changes the version, and must still find the cache.
+      - name: Work out the Gradle cache key
+        id: gradle-key
+        run: |
+          node -e "
+            const p = require('./mobile/package.json');
+            const text = JSON.stringify([p.dependencies, p.devDependencies]);
+            console.log('key=' + require('crypto').createHash('sha256').update(text).digest('hex').slice(0, 16));
+          " >> "$GITHUB_OUTPUT"
+
+      # A tag's build can read a cache saved on main but not one saved by
+      # another tag, so the cache is filled by running this workflow by hand
+      # on main (see Releasing in CONTRIBUTING.md).
+      - name: Restore Gradle's files
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ steps.gradle-key.outputs.key }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Work out the version
         run: |
