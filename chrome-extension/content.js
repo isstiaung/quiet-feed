@@ -34,13 +34,14 @@
 
   // Save in One at a Time offers the post to Rot Report, if that extension
   // is installed and recording this tab. The background worker asks it; the
-  // answer is true only when Rot Report has the post. Nothing about a save
-  // is written on the page.
+  // answer is true only when Rot Report has the post, and 'declined' when
+  // Rot Report is recording but couldn't take it. Nothing about a save is
+  // written on the page.
   const keepPost = (post) => new Promise((resolve) => {
     try {
       chrome.runtime.sendMessage(
         { type: 'quiet-feed:save', id: post.id, url: post.url, at: Date.now() },
-        (kept) => resolve(!chrome.runtime.lastError && kept === true)
+        (kept) => resolve(chrome.runtime.lastError ? false : kept === true || kept === 'declined' ? kept : false)
       );
     } catch (e) {
       resolve(false);

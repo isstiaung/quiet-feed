@@ -315,6 +315,23 @@ async function unitReporter() {
   const ingest = server.calls.filter(c => c.url.endsWith('/ingest'));
   check(S, 'sends waiting records with the token', server.received.length === 2 && ingest[0].init.headers.Authorization === 'Bearer ' + server.token && reporter.getState().waiting === 0 && reporter.getState().lastSyncAt === clock.now, JSON.stringify(reporter.getState()));
 
+  // A saved post is sent at once, not at the next round.
+  const settled = async () => { for (let i = 0; i < 100 && (reporter.getState().waiting > 0 || i < 3); i++) await new Promise(r => setTimeout(r, 10)); };
+  let sentSoFar = server.received.length;
+  let ingestSoFar = server.calls.filter(c => c.url.endsWith('/ingest')).length;
+  const savedPost = item('i2', { device_id: DEV, action: 'save', saved_at: clock.now, url: 'https://x.com/someone/status/2' });
+  reporter.accept(message(savedPost), X_ORIGIN);
+  await settled();
+  const sentSave = server.received.slice(sentSoFar);
+  check(S, 'a saved post is sent as soon as it is kept', sentSave.length === 1 && sentSave[0].id === 'i2' && sentSave[0].saved_at === clock.now && reporter.getState().waiting === 0, JSON.stringify(sentSave));
+  ingestSoFar = server.calls.filter(c => c.url.endsWith('/ingest')).length;
+  reporter.accept(message({ ...savedPost, dwell_ms: 900 }), X_ORIGIN);
+  reporter.accept(message(item('i3', { device_id: DEV })), X_ORIGIN);
+  await new Promise(r => setTimeout(r, 60));
+  check(S, 'a later copy of the same save, or a post that is not saved, waits for the next round',
+    server.calls.filter(c => c.url.endsWith('/ingest')).length === ingestSoFar && reporter.getState().waiting >= 1, String(reporter.getState().waiting));
+  await reporter.sync(true);
+
   // Settings are refetched after six hours, with the ETag.
   const before = server.calls.filter(c => c.url.endsWith('/settings')).length;
   await reporter.sync();

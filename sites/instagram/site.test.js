@@ -489,7 +489,8 @@ async function suitePaged(browser, tag) {
 
   // A host that keeps saves itself (the extension, for Rot Report) is
   // offered the post first; the site's bookmark is pressed only if it says no.
-  check(S, 'saves go to the site when no host keeps them', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'site', '');
+  const plainSave = await page.evaluate(() => { const s = window.__INSTA_INJECTOR.inspect(); return { to: s.saveTo, last: s.lastSave }; });
+  check(S, 'saves go to the site when no host keeps them', plainSave.to === 'site' && plainSave.last.host === 'none' && plainSave.last.site === 'no-control', JSON.stringify(plainSave));
   const fresh = (id) => page.evaluate(id => {
     document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
     document.querySelector('#save-normal svg').setAttribute('aria-label', 'Save');
@@ -510,6 +511,7 @@ async function suitePaged(browser, tag) {
     offered: window.__offered,
     presses: window.__saves || 0,
     to: window.__INSTA_INJECTOR.inspect().saveTo,
+    last: window.__INSTA_INJECTOR.inspect().lastSave,
     nextTop: ids[i + 1] ? Math.round(document.getElementById(ids[i + 1]).getBoundingClientRect().top) : null,
     written: document.querySelectorAll('[data-ind-item-url], [data-rotreport]').length,
   }), [layout.ids, i]);
@@ -525,6 +527,34 @@ async function suitePaged(browser, tag) {
   await page.waitForTimeout(700);
   const refused = await state(0);
   check(S, 'when the host does not keep the post, Save presses the site\'s bookmark', refused.mark === 'save' && refused.offered.length === 1 && refused.presses === 1 && Math.abs(refused.nextTop) < 3, JSON.stringify(refused));
+  check(S, 'the last save is reported: what the host said and what was done on the site',
+    kept.last && kept.last.host === 'kept' && kept.last.site === 'not-tried' && refused.last && refused.last.host === 'absent' && refused.last.site === 'pressed' && !/not in Rot Report/.test(await toast(page) || ''),
+    JSON.stringify([kept.last, refused.last]) + ' ' + await toast(page));
+  // The host is keeping saves but couldn't take this one: the save goes to
+  // the site, and you are told it did.
+  await page.evaluate(() => { window.__answer = () => Promise.resolve('declined'); });
+  await fresh(layout.ids[0]);
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(700);
+  const declined = await state(0);
+  check(S, 'when the host declines a post, Save presses the bookmark and says where the save went',
+    declined.mark === 'save' && declined.presses === 1 && declined.last.host === 'declined' && declined.last.site === 'pressed' && /Saved on the site, not in Rot Report/.test(await toast(page) || ''),
+    JSON.stringify(declined) + ' ' + await toast(page));
+  // Declined, on a post with no bookmark: nothing was saved anywhere.
+  await page.evaluate(ids => {
+    const a = document.createElement('a'); a.href = '/p/bare/'; a.id = 'bare-link'; a.textContent = 'link';
+    document.getElementById(ids[2]).appendChild(a);
+  }, layout.ids);
+  await fresh(layout.ids[2]);
+  await page.waitForTimeout(400);
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(500);
+  const lost = await state(2);
+  check(S, 'when the host declines a post that has no bookmark, you are told it was not saved',
+    lost.mark === null && lost.last.host === 'declined' && lost.last.site === 'no-control' && /Couldn't save this post to Rot Report/.test(await toast(page) || ''),
+    JSON.stringify(lost) + ' ' + await toast(page));
+  await page.evaluate(() => { const a = document.getElementById('bare-link'); if (a) a.remove(); });
   // The host fails outright.
   await page.evaluate(() => { window.__answer = () => { throw new Error('gone'); }; });
   await fresh(layout.ids[0]);
@@ -532,7 +562,7 @@ async function suitePaged(browser, tag) {
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(700);
   const failed = await state(0);
-  check(S, 'when the host fails, Save presses the site\'s bookmark', failed.mark === 'save' && failed.presses === 1, JSON.stringify(failed));
+  check(S, 'when the host fails, Save presses the site\'s bookmark', failed.mark === 'save' && failed.presses === 1 && failed.last.host === 'failed', JSON.stringify(failed));
   // The host never answers: a second press does nothing, and after three
   // seconds the site's bookmark is pressed once.
   await page.evaluate(() => { window.__answer = () => new Promise(() => {}); });
@@ -543,10 +573,10 @@ async function suitePaged(browser, tag) {
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(300);
   const waiting = await state(0);
-  check(S, 'while the host is asked, the post stays put and is offered once', waiting.mark === null && waiting.offered.length === 1 && waiting.presses === 0, JSON.stringify(waiting));
+  check(S, 'while the host is asked, the post stays put and is offered once', waiting.mark === null && waiting.offered.length === 1 && waiting.presses === 0 && waiting.last.host === 'asked', JSON.stringify(waiting));
   await page.waitForTimeout(3200);
   const late = await state(0);
-  check(S, 'a host that doesn\'t answer in three seconds counts as no', late.mark === 'save' && late.offered.length === 1 && late.presses === 1 && Math.abs(late.nextTop) < 3, JSON.stringify(late));
+  check(S, 'a host that doesn\'t answer in three seconds counts as no', late.mark === 'save' && late.offered.length === 1 && late.presses === 1 && Math.abs(late.nextTop) < 3 && late.last.host === 'timeout', JSON.stringify(late));
   // The third post has no link: it can't be offered, so it goes to the site.
   await page.evaluate(() => { window.__answer = () => Promise.resolve(true); });
   await fresh(layout.ids[2]);
@@ -554,7 +584,7 @@ async function suitePaged(browser, tag) {
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(500);
   const bare = await state(2);
-  check(S, 'a post with no address is not offered to the host', bare.offered.length === 0 && bare.mark === null, JSON.stringify(bare));
+  check(S, 'a post with no address is not offered to the host', bare.offered.length === 0 && bare.mark === null && bare.last.host === 'no-address' && bare.last.site === 'no-control', JSON.stringify(bare));
   await page.evaluate(() => window.__INSTA_INJECTOR.setSaver(null));
   check(S, 'without a host, saves go to the site again', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'site', '');
   await page.evaluate(ids => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById(ids[1]).scrollIntoView({ block: 'start' }); }, layout.ids);

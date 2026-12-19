@@ -19,14 +19,77 @@ const HANDLE = '__QF_RR';
  * none running, the engine is told there is no one to offer saves to.
  */
 function saverCall(): string {
+  // The save is recorded under the collector's own id for the post, asked
+  // for with the post's element, so the two never disagree about which post
+  // it is; the engine's id is used only if the collector has none for it.
+  // The collector learns of a post a moment after the page draws it, so if
+  // the save is turned down it is asked to look at the page again and the
+  // save is offered once more. A collector that still can't take the post
+  // answers 'declined', so the engine tells you where the save went instead.
+  // How it went is kept for diagnostics as one word (never the post).
   return `try {
     var inj = window.__INSTA_INJECTOR;
     var rr = window.${HANDLE};
     if (inj && inj.setSaver) inj.setSaver(rr && typeof rr.recordSave === 'function' ? function (post) {
       var c = window.${HANDLE};
-      return Promise.resolve(!!c && typeof c.recordSave === 'function' && c.recordSave({ item_id: post.id, url: post.url, at: Date.now() }) === true);
+      if (!c || typeof c.recordSave !== 'function') return Promise.resolve(false);
+      var known = function () {
+        try {
+          var hit = post.el ? c.itemFor(post.el) : null;
+          return hit && typeof hit.platform_item_id === 'string' && hit.platform_item_id ? hit.platform_item_id : null;
+        } catch (e) { return null; }
+      };
+      var at = Date.now();
+      var offer = function () {
+        var own = known();
+        return { own: own, kept: c.recordSave({ item_id: own || post.id, url: post.url, at: at }) === true };
+      };
+      var note = 'kept';
+      var tried = offer();
+      if (!tried.kept) {
+        try { c.flush('save'); } catch (e) {}
+        tried = offer();
+        note = 'kept-on-second-look';
+      }
+      if (!tried.kept) {
+        note = 'unknown';
+        try {
+          var d = c.debug();
+          if (d.excluded) note = 'page-excluded';
+          else if (!d.adapter) note = 'no-site-rules';
+          else if (!d.visit) note = 'no-visit';
+          else if (!tried.own) note = 'not-a-post-to-collector';
+          else note = 'refused-known-post';
+        } catch (e) { note = 'error'; }
+      } else if (tried.own && tried.own !== post.id) {
+        note += '-under-collector-id';
+      }
+      try { window.${HANDLE}_SAVE = note; } catch (e) {}
+      return Promise.resolve(tried.kept ? true : 'declined');
     } : null);
   } catch (e) {}`;
+}
+
+/**
+ * An expression for diagnostics: whether a collector runs in this page and
+ * how it reads the page (`postsSeen` counts posts it has seen or found
+ * hidden, not every post it tracks). Counts and names of states only; no post, author,
+ * text or address.
+ */
+export function collectorSummaryExpr(): string {
+  return `(function () {
+    try {
+      var c = window.${HANDLE};
+      if (!c) return { running: false };
+      var d = c.debug();
+      return {
+        running: true, site: d.adapter, surface: d.surface, layout: d.layout, pageType: d.page_type,
+        excluded: d.excluded, reason: d.reason, visit: !!d.visit, postsSeen: (d.items || []).length,
+        refusedDefinitions: (d.rejected_definitions || []).length,
+        lastSave: typeof window.${HANDLE}_SAVE === 'string' ? window.${HANDLE}_SAVE : null
+      };
+    } catch (e) { return { running: 'error' }; }
+  })()`;
 }
 
 function literal(value: unknown): string {
@@ -153,5 +216,5 @@ export function buildCollectorUpdateScript(config: CollectorConfig): string {
 
 /** Stops collecting on a page that is already open. */
 export function buildCollectorStopScript(): string {
-  return `try { var c = window.${HANDLE}; if (c) { c.stop(); delete window.${HANDLE}; } } catch (e) {} ${saverCall()} true;`;
+  return `try { var c = window.${HANDLE}; if (c) { c.stop(); delete window.${HANDLE}; } delete window.${HANDLE}_SAVE; } catch (e) {} ${saverCall()} true;`;
 }

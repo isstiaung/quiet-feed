@@ -41,6 +41,8 @@ function siteOf(address) {
   }
 }
 
+const QUIET_REASONS = ['unpaired', 'not_recording'];
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || message.type !== 'quiet-feed:save') return;
   const tab = sender && sender.tab;
@@ -60,7 +62,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       url: message.url,
       at: typeof message.at === 'number' ? message.at : Date.now(),
     }, (reply) => {
-      sendResponse(!chrome.runtime.lastError && !!reply && reply.ok === true);
+      // No answer at all means Rot Report isn't installed: say nothing of it.
+      if (chrome.runtime.lastError || !reply) return sendResponse(false);
+      if (reply.ok === true) return sendResponse(true);
+      // Switched off or never set up is your own choice, so that is quiet
+      // too. Anything else is Rot Report failing to take a post it should
+      // have, and the page tells you the save went to the site instead.
+      sendResponse(QUIET_REASONS.indexOf(reply.reason) === -1 ? 'declined' : false);
     });
   } catch (e) {
     sendResponse(false);

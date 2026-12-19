@@ -53,6 +53,6 @@ export function buildForegroundScript(onScreen: boolean): string {
  * much of today's limit is used. The page answers with one message, which
  * `readState` in settingsView checks before anything is shown from it.
  */
-export function buildStateScript(): string {
-  return `try { var s = window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.inspect(); if (s) window.ReactNativeWebView.postMessage(JSON.stringify({ qf: 1, kind: 'state', state: s })); } catch (e) {} true;`;
+export function buildStateScript(report = 'null'): string {
+  return `try { var s = window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.inspect(); if (s) window.ReactNativeWebView.postMessage(JSON.stringify({ qf: 1, kind: 'state', state: s, report: ${report} })); } catch (e) {} true;`;
 }

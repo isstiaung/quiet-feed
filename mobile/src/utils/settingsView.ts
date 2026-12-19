@@ -81,6 +81,8 @@ export interface PageState {
    * short texts, and nothing else (see `plain`).
    */
   raw: unknown;
+  /** What the page said about reporting, trimmed the same way; null when it said nothing. */
+  report: unknown;
 }
 
 const MAX_STATE_CHARS = 200_000;
@@ -130,7 +132,7 @@ export function readState(data: string, siteId: string): PageState | null {
     return null;
   }
   if (!message || typeof message !== 'object') return null;
-  const { qf, kind, state } = message as { qf?: unknown; kind?: unknown; state?: unknown };
+  const { qf, kind, state, report } = message as { qf?: unknown; kind?: unknown; state?: unknown; report?: unknown };
   if (qf !== 1 || kind !== 'state' || !state || typeof state !== 'object') return null;
   const snapshot = state as { site?: unknown; engine?: unknown; hiddenTotal?: unknown; filters?: unknown; limit?: unknown };
   if (snapshot.site !== siteId || snapshot.engine !== 'running') return null;
@@ -151,6 +153,7 @@ export function readState(data: string, siteId: string): PageState | null {
     hidden,
     limit: { state: limitState, usedSeconds: count(limit.usedSeconds), allowedSeconds: count(limit.allowedSeconds) },
     raw: plain(state, 6, { left: 600 }),
+    report: plain(report === undefined ? null : report, 2, { left: 20 }),
   };
 }
 
@@ -219,5 +222,5 @@ export function statusCard(siteId: string, opened: boolean, state: PageState | n
 
 /** What "Share diagnostics" hands over: the app's version and the engine's snapshot. */
 export function diagnosticsText(version: string, state: PageState): string {
-  return JSON.stringify({ quietFeed: version, app: 'android', state: state.raw }, null, 2);
+  return JSON.stringify({ quietFeed: version, app: 'android', state: state.raw, report: state.report }, null, 2);
 }
