@@ -297,6 +297,10 @@
         // The bookmark under a post; its label changes once the post is saved.
         save: 'svg[aria-label="Save"]',
         saved: 'svg[aria-label="Remove"]',
+        // The post's own page: the link around its time, or failing that
+        // any link into the post (likes, comments), trimmed to the post.
+        link: ['a[href*="/p/"]:has(time)', 'a[href*="/reel/"]:has(time)', 'a[href*="/p/"]', 'a[href*="/reel/"]'],
+        linkPath: /^\/(?:[^/]+\/)?(?:p|reel)\/[^/]+\/?/,
       },
     },
 

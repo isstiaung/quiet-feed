@@ -6,10 +6,25 @@
  * never given the token or the server address: it only posts each record to
  * the app, which does the sending.
  */
-import { COLLECTOR_SOURCE } from '../../generated/rotReport';
+import { COLLECTOR_SOURCE, COLLECTOR_VERSION } from '../../generated/rotReport';
 import type { CollectorConfig } from './reporter';
 
 const HANDLE = '__QF_RR';
+
+/**
+ * Save in One at a Time goes to Rot Report only once the collector keeps a
+ * saved post's address and sends it at once: core 0.1.8. Before that, Save
+ * keeps pressing the site's own bookmark, so no save is lost.
+ */
+export function collectorKeepsSaves(version: string = COLLECTOR_VERSION): boolean {
+  const [major, minor, patch] = version.split('.').map(part => parseInt(part, 10) || 0);
+  return major > 0 || minor > 1 || (minor === 1 && patch >= 8);
+}
+
+/** Tells the engine in the page whether this app is recording it. */
+function recorderCall(on: boolean): string {
+  return `try { window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.setRecorder && window.__INSTA_INJECTOR.setRecorder(${on ? 'true' : 'false'}); } catch (e) {}`;
+}
 
 function literal(value: unknown): string {
   // Line separator characters end a line in older script parsers.
@@ -63,6 +78,7 @@ ${COLLECTOR_SOURCE}
       if (!document.documentElement) return false;
       try {
         collector.start();
+        ${collectorKeepsSaves() ? recorderCall(true) : ''}
         var refused = (collector.debug().rejected_definitions || []).map(function (r) { return r.id; });
         if (refused.length) send({ rr: 1, kind: 'rejected', ids: refused });
       } catch (e) {
@@ -102,5 +118,5 @@ export function buildCollectorUpdateScript(config: CollectorConfig): string {
 
 /** Stops collecting on a page that is already open. */
 export function buildCollectorStopScript(): string {
-  return call(`c.stop(); delete window.${HANDLE};`);
+  return call(`c.stop(); delete window.${HANDLE};`) + ' ' + recorderCall(false) + ' true;';
 }

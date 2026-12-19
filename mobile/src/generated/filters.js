@@ -44,12 +44,17 @@
  *                    below): 'ad', 'reel', 'suggested_post' and so on.
  *                    Leave it out for filters that hide navigation, counts
  *                    or badges.
- *   paged            { item, stretch?, path?, save?, saved? } for a "one at a time"
+ *   paged            { item, stretch?, path?, save?, saved?, link?, linkPath? } for a "one at a time"
  *                    filter: the selector for one feed item, and the paths
  *                    the mode applies on. `save` is the site's own save
  *                    control inside an item, which the Save button presses;
  *                    `saved` matches inside an item that is saved already.
- *                    Without `save` there is no Save button.
+ *                    Without `save` there is no Save button. `link` is a
+ *                    selector, or a list tried in order, for a link to the
+ *                    item's own page; `linkPath` is a RegExp that keeps the
+ *                    part of that link's path which is the item's address.
+ *                    While Rot Report records the page, Save marks the item
+ *                    with that address and leaves the site's control alone.
  *
  * Rules in js.selectors and js.textMatchers may also take `path`, a RegExp
  * the page's pathname must match for the rule to act. Their `action` is one
@@ -459,6 +464,10 @@
         // The bookmark under a post; its label changes once the post is saved.
         save: 'svg[aria-label="Save"]',
         saved: 'svg[aria-label="Remove"]',
+        // The post's own page: the link around its time, or failing that
+        // any link into the post (likes, comments), trimmed to the post.
+        link: ['a[href*="/p/"]:has(time)', 'a[href*="/reel/"]:has(time)', 'a[href*="/p/"]', 'a[href*="/reel/"]'],
+        linkPath: /^\/(?:[^/]+\/)?(?:p|reel)\/[^/]+\/?/,
       },
     },
 
@@ -765,6 +774,10 @@
         save: 'button[aria-label="Bookmark"]:not([aria-pressed="true"]), [data-testid="bookmark"]',
         saved: 'button[aria-label="Remove bookmark"], button[aria-label="Bookmarked"], ' +
           'button[aria-label="Bookmark"][aria-pressed="true"], [data-testid="removeBookmark"]',
+        // The post's own page. The list layout puts a hidden link first in
+        // each post; the older layout has the link around the post's time.
+        link: ['a[href*="/status/"][aria-hidden="true"]', 'a[href*="/status/"]:has(time)', 'a[href*="/status/"]'],
+        linkPath: /^\/[^/]+\/status\/\d+/,
       },
     },
     ],

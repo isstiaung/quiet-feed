@@ -208,6 +208,11 @@ function unitScripts() {
   let parses = true;
   try { new Function(script); } catch (e) { parses = false; }
   check(S, 'the script parses', parses, '');
+  // Save goes to Rot Report only once the collector keeps a save's address.
+  const keeps = bridge.collectorKeepsSaves;
+  check(S, 'saves go to Rot Report from core 0.1.8 on', !keeps('0.1.7') && keeps('0.1.8') && keeps('0.2.0') && keeps('1.0.0') && !keeps('0.0.9'), '');
+  check(S, 'the app tells the engine it records only with such a collector', script.includes('setRecorder(true)') === keeps(rot.COLLECTOR_VERSION), rot.COLLECTOR_VERSION);
+  check(S, 'stopping the collector tells the engine', bridge.buildCollectorStopScript().includes('setRecorder(false)'), '');
   for (const [name, text] of [['focus', bridge.buildCollectorFocusScript(false)], ['flush', bridge.buildCollectorFlushScript()], ['update', bridge.buildCollectorUpdateScript(CONFIG)], ['stop', bridge.buildCollectorStopScript()]]) {
     let ok = true;
     try { new Function(text)(); } catch (e) { ok = false; }

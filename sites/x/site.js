@@ -226,6 +226,10 @@
         save: 'button[aria-label="Bookmark"]:not([aria-pressed="true"]), [data-testid="bookmark"]',
         saved: 'button[aria-label="Remove bookmark"], button[aria-label="Bookmarked"], ' +
           'button[aria-label="Bookmark"][aria-pressed="true"], [data-testid="removeBookmark"]',
+        // The post's own page. The list layout puts a hidden link first in
+        // each post; the older layout has the link around the post's time.
+        link: ['a[href*="/status/"][aria-hidden="true"]', 'a[href*="/status/"]:has(time)', 'a[href*="/status/"]'],
+        linkPath: /^\/[^/]+\/status\/\d+/,
       },
     },
     ],
