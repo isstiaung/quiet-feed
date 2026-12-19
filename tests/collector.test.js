@@ -143,12 +143,28 @@ async function suitePaged(browser, tag) {
   check(S, 'the visit is reported as paged', !!v && v.feed_mode === 'paged', JSON.stringify(v));
   const skipped = latest(all, 'item').filter(i => i.action === 'skip');
   check(S, 'a skipped post is reported as skipped', skipped.length === 1, JSON.stringify(latest(all, 'item').map(i => [i.platform_item_id, i.action])));
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => { window.scrollTo(0, 0); window.__saves = 0; });
   await page.waitForTimeout(900);
+  const saveTo = await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo);
+  check(S, 'with a collector that keeps saves, Save is offered to it', saveTo === 'host', saveTo);
+  const pressedAt = Date.now();
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(1200);
   const savedItems = latest(await records(page), 'item').filter(i => i.action === 'save');
   check(S, 'a saved post is reported as saved', savedItems.length === 1 && savedItems[0].platform_item_id === '1', JSON.stringify(latest(await records(page), 'item').map(i => [i.platform_item_id, i.action])));
+  const one = savedItems[0] || {};
+  const onSite = await page.evaluate(() => ({ presses: window.__saves || 0, mark: document.querySelectorAll('[data-ind-item-url]').length }));
+  check(S, 'the save goes to Rot Report with its address and time, and the site\'s bookmark is not pressed',
+    /^https:\/\/x\.com\/[^/]+\/status\/1$/.test(one.url || '') && typeof one.saved_at === 'number' && Math.abs(one.saved_at - pressedAt) < 5000 && onSite.presses === 0 && onSite.mark === 0,
+    JSON.stringify({ url: one.url, saved_at: one.saved_at, onSite }));
+  // Stopped, the collector keeps nothing: Save goes back to the site.
+  await page.evaluate(bridge.buildCollectorStopScript());
+  await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById('x-bookmark').setAttribute('data-testid', 'bookmark'); window.scrollTo(0, 0); });
+  await page.waitForTimeout(900);
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(900);
+  const after = await page.evaluate(() => ({ presses: window.__saves || 0, to: window.__INSTA_INJECTOR.inspect().saveTo }));
+  check(S, 'with reporting stopped, Save presses the site\'s bookmark', after.presses === 1 && after.to === 'site', JSON.stringify(after));
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
