@@ -41,8 +41,9 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     await new Promise(r => setTimeout(r, 500));
     const stored = await worker.evaluate(() => new Promise(r => chrome.storage.sync.get(['enabledFilters', 'filterSettings'], r)));
     const filterCount = await worker.evaluate(() => self.__INSTA_FILTERS.length);
-    check('install writes defaults for every filter', Object.keys(stored.enabledFilters || {}).length === filterCount, JSON.stringify(stored));
-    check('install writes the time limit default', stored.filterSettings && stored.filterSettings.dailyLimitMinutes === 30, JSON.stringify(stored.filterSettings));
+    // Choices synced from another computer may not have arrived yet; a write
+    // now would be the newest and could replace them everywhere.
+    check('a first install writes nothing to synced storage', !stored.enabledFilters && !stored.filterSettings && filterCount > 0, JSON.stringify(stored));
 
     const page = await context.newPage();
     const errors = [];

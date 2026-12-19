@@ -102,7 +102,7 @@ async function suiteMobileBridge(browser, tag) {
   check(S, 'phone layout reported', await page.evaluate(() => window.__INSTA_INJECTOR.inspect().layout) === 'narrow', '');
 
   await page.evaluate(buildToastScript('Hello from the app'));
-  check(S, 'native toast shows', (await toast(page)) === 'Hello from the app', await toast(page));
+  check(S, 'native toast shows', (await toast(page)) === 'Quiet Feed: Hello from the app', await toast(page));
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }

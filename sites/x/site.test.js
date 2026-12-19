@@ -106,7 +106,7 @@ async function suiteX(browser, tag) {
   // Blocked trend pages
   await gotoSafe(page, `${X}/explore/tabs/trending`);
   check(S, 'trending tab goes home', page.url() === `${X}/home`, page.url());
-  check(S, 'trends toast', (await toast(page)) === 'Trends are blocked', await toast(page));
+  check(S, 'trends toast', (await toast(page)) === 'Quiet Feed: Trends are blocked', await toast(page));
 
   // Daily limit uses X's own setting, label and messages page
   await page.evaluate(() => {
@@ -305,6 +305,29 @@ async function suiteList(browser, tag) {
   await context.close();
 }
 
+// A rule for one address must not act on another, however it is reached.
+async function suiteSweepPath(browser, tag) {
+  const S = `${tag} x sweep`;
+  const { context, page, errors } = await newPage(browser);
+  await gotoSafe(page, `${X}/notifications`);
+  await page.evaluate(() => {
+    document.getElementById('primary').innerHTML = '<div role="tablist" id="n-tabs"><a role="tab" href="#" aria-selected="true" id="n-foryou"><span>For you</span></a><a role="tab" href="#" aria-selected="false" id="n-following"><span>Following</span></a></div>';
+  });
+  await page.waitForTimeout(6000);
+  const tabs = await page.evaluate(() => ({ clicks: window.__tabClicks, hidden: document.getElementById('n-foryou').hasAttribute('data-ind-hidden') }));
+  check(S, 'the slow sweep leaves tabs on other pages alone', tabs.clicks === 0 && !tabs.hidden, JSON.stringify(tabs));
+
+  // What a rule hid on one address is shown again on the next.
+  await page.evaluate(() => window.__app.go('/explore'));
+  await page.waitForTimeout(400);
+  await expectHidden(S, page, '#cell-explore-post', true);
+  await page.evaluate(() => history.pushState({}, '', '/search'));
+  await page.waitForTimeout(1500);
+  await expectHidden(S, page, '#cell-explore-post', false);
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 async function suiteTabLoop(browser, tag) {
   const S = `${tag} x tab loop`;
   const { context, page, errors } = await newPage(browser, { before: ['window.__resetTabsOnClick = true;'] });
@@ -323,6 +346,7 @@ async function suiteTabLoop(browser, tag) {
       await suiteX(browser, tag);
       await suitePaged(browser, tag);
       await suitePagedList(browser, tag);
+      await suiteSweepPath(browser, tag);
       await suiteList(browser, tag);
       await suiteTabLoop(browser, tag);
     } catch (e) {

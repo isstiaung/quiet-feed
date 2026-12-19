@@ -21,6 +21,9 @@
     'Реклама', 'प्रायोजित',
   ];
 
+  // Everywhere but messages.
+  const NOT_MESSAGES = /^\/(?!direct(\/|$))/;
+
   // Nav items that carry red dots or unread counts.
   const BADGE_HOSTS = [
     'a[href="/direct/inbox/"]',
@@ -38,8 +41,11 @@
     order: 1,
     label: 'Instagram',
     origin: 'https://www.instagram.com',
-    hosts: /(^|\.)instagram\.com$/i,
-    matches: ['*://*.instagram.com/*'],
+    // The site itself only. help., about. and business.instagram.com are
+    // other sites that share the name; the feed's rules, addresses and time
+    // limit don't belong there.
+    hosts: /^(www\.)?instagram\.com$/i,
+    matches: ['*://instagram.com/*', '*://www.instagram.com/*'],
     homePath: '/',
     messagesPath: '/direct/inbox/',
     limitExempt: /^\/(direct|accounts)\//,
@@ -228,14 +234,15 @@
       label: 'App Promos',
       description: 'Hide Threads promotions and "open the app" banners',
       defaultEnabled: true,
-      css: [
-        'a[href*="threads.net"]',
-        'a[href*="threads.com"]',
-      ],
+      // Never in messages: a friend can send a Threads link, or the words
+      // "Get the app", and that is their message, not a promotion.
       js: {
+        selectors: [
+          { selector: 'a[href*="threads.net"], a[href*="threads.com"]', action: 'hide', path: NOT_MESSAGES },
+        ],
         textMatchers: [
-          { text: ['Get the Threads app', 'Join Threads'], context: 'promo', action: 'hideParentContainer' },
-          { text: ['Open app', 'Open the app', 'Use the app', 'Get the app'], exact: true, context: 'promo', action: 'hideParentContainer' },
+          { text: ['Get the Threads app', 'Join Threads'], context: 'promo', action: 'hideParentContainer', path: NOT_MESSAGES },
+          { text: ['Open app', 'Open the app', 'Use the app', 'Get the app'], exact: true, context: 'promo', action: 'hideParentContainer', path: NOT_MESSAGES },
         ],
       },
     },

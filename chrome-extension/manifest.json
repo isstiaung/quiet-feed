@@ -22,9 +22,14 @@
   "content_scripts": [
     {
       "matches": [
-        "*://*.instagram.com/*",
-        "*://*.x.com/*",
-        "*://*.twitter.com/*"
+        "*://instagram.com/*",
+        "*://www.instagram.com/*",
+        "*://x.com/*",
+        "*://www.x.com/*",
+        "*://mobile.x.com/*",
+        "*://twitter.com/*",
+        "*://www.twitter.com/*",
+        "*://mobile.twitter.com/*"
       ],
       "js": [
         "shared/filters.js",
