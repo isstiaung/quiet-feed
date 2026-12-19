@@ -93,7 +93,35 @@ async function suiteX(browser, tag) {
   const priv = (await records(page)).slice(0).filter(r => /messages/.test(r.url || ''));
   check(S, 'nothing is reported from messages', priv.length === 0, JSON.stringify(priv));
 
+  // Save in One at a Time: the engine is given a saver only once the
+  // collector can keep a save (recordSave, core 0.1.8).
+  const script2 = bridge.buildCollectorScript(CONFIG, true);
+  await page.evaluate(() => { window.__savers = []; window.__INSTA_INJECTOR = { setSaver: fn => window.__savers.push(fn) }; });
+  await page.evaluate(script2);
+  const can = await page.evaluate(() => typeof window.__QF_RR.recordSave === 'function');
+  const first = await page.evaluate(() => typeof window.__savers[window.__savers.length - 1]);
+  check(S, 'the engine is offered saves only by a collector that can keep them', first === (can ? 'function' : 'object'), `${first} ${can}`);
+  await page.evaluate(() => { window.__QF_RR.recordSave = post => { window.__kept = post; return window.__keeps; }; });
+  await page.evaluate(script2);
+  const offered = await page.evaluate(async () => {
+    const saver = window.__savers[window.__savers.length - 1];
+    if (typeof saver !== 'function') return null;
+    window.__keeps = true;
+    const yes = await saver({ id: '42', url: 'https://x.com/someone/status/42' });
+    window.__keeps = false;
+    const no = await saver({ id: '42', url: 'https://x.com/someone/status/42' });
+    return { yes, no, kept: window.__kept };
+  });
+  check(S, 'a saved post reaches the collector with its id, address and time, and its answer comes back',
+    !!offered && offered.yes === true && offered.no === false && offered.kept.item_id === '42' && offered.kept.url === 'https://x.com/someone/status/42' && typeof offered.kept.at === 'number', JSON.stringify(offered));
   await page.evaluate(bridge.buildCollectorStopScript());
+  const afterStop = await page.evaluate(async () => {
+    const savers = window.__savers;
+    const old = savers[savers.length - 2];
+    return { last: savers[savers.length - 1], old: typeof old === 'function' ? await old({ id: '42', url: 'https://x.com/someone/status/42' }) : 'none' };
+  });
+  check(S, 'stopping the collector ends saves to it', afterStop.last === null && afterStop.old === false, JSON.stringify(afterStop));
+  await page.evaluate(() => { delete window.__INSTA_INJECTOR; });
   const stopped = await page.evaluate(() => typeof window.__QF_RR);
   const n = (await page.evaluate(() => window.__sent)).length;
   await page.evaluate(() => { history.pushState({}, '', '/home'); window.dispatchEvent(new PopStateEvent('popstate')); });
@@ -208,11 +236,6 @@ function unitScripts() {
   let parses = true;
   try { new Function(script); } catch (e) { parses = false; }
   check(S, 'the script parses', parses, '');
-  // Save goes to Rot Report only once the collector keeps a save's address.
-  const keeps = bridge.collectorKeepsSaves;
-  check(S, 'saves go to Rot Report from core 0.1.8 on', !keeps('0.1.7') && keeps('0.1.8') && keeps('0.2.0') && keeps('1.0.0') && !keeps('0.0.9'), '');
-  check(S, 'the app tells the engine it records only with such a collector', script.includes('setRecorder(true)') === keeps(rot.COLLECTOR_VERSION), rot.COLLECTOR_VERSION);
-  check(S, 'stopping the collector tells the engine', bridge.buildCollectorStopScript().includes('setRecorder(false)'), '');
   for (const [name, text] of [['focus', bridge.buildCollectorFocusScript(false)], ['flush', bridge.buildCollectorFlushScript()], ['update', bridge.buildCollectorUpdateScript(CONFIG)], ['stop', bridge.buildCollectorStopScript()]]) {
     let ok = true;
     try { new Function(text)(); } catch (e) { ok = false; }

@@ -12,7 +12,7 @@
  *   notify(message)                             show a short toast
  *   inspect()                                   snapshot of every state below
  *   setUsageStore(store)                        the host keeps today's count somewhere the site can't reach
- *   setRecorder(on)                             the host app says whether it is recording the page for Rot Report
+ *   setSaver(fn)                                the host keeps saved posts itself: fn({ url, id }) -> Promise of true when kept
  *   setForeground(on)                           the host app says whether the page is on screen
  *
  * The engine holds several small state machines. Each has named states that
@@ -26,7 +26,7 @@
  *   redirectedFrom  the path (or 'tab:<name>') the engine moved you from, or null
  *   feedMode   normal | paged (one item per screen)
  *   usageKept  host | page (where today's count for the limit is stored)
- *   saveTo     recorder | site (where Save puts a post, see saveItem)
+ *   saveTo     host | site (where Save offers a post first, see saveItem)
  *   layout     narrow | wide
  *
  * Every element the engine hides carries data-ind-hidden="<filter id>", which
@@ -47,7 +47,6 @@
   const MODE_ATTR = 'data-ind-feed-mode';
   const ACTION_ATTR = 'data-ind-action';
   // The address of a saved post, for Rot Report to keep as its link.
-  const ITEM_URL_ATTR = 'data-ind-item-url';
   const UNCLIP_ATTR = 'data-ind-unclip';
   const FEED_TOP_VAR = '--ind-feed-top';
   const NARROW_QUERY = '(max-width: 767px)';
@@ -423,7 +422,12 @@
       return;
     }
     if (before && !before(current)) return;
+    moveOn(current, action);
+  }
+
+  function moveOn(current, action) {
     current.setAttribute(ACTION_ATTR, action);
+    const items = pagedItems();
     const next = items[items.indexOf(current) + 1];
     // Past the last loaded item, scroll on so the site loads more.
     if (next) next.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -434,21 +438,19 @@
     actOnItem('skip');
   }
 
-  // Rot Report, when it is recording this page, says so on <html>. A host
-  // app that does its own recording says so through setRecorder.
-  const RECORDER_ATTR = 'data-rotreport';
-  let hostRecorder = false;
-  function recorderOn() {
-    return hostRecorder || document.documentElement.getAttribute(RECORDER_ATTR) === 'recording';
+  // A host that keeps saved posts itself (the extension hands them to Rot
+  // Report) gives a function for it. Nothing about a save is written on the
+  // page for it.
+  let saver = null;
+  let saving = null;
+  const SAVER_WAIT_MS = 3000;
+  function setSaver(fn) {
+    saver = typeof fn === 'function' ? fn : null;
   }
 
-  function setRecorder(on) {
-    hostRecorder = !!on;
-  }
-
-  // The address of one post, from the first of the site's `link` selectors
-  // that finds a link inside it.
-  function itemUrl(item) {
+  // The address of one post and the site's id for it, from the first of the
+  // site's `link` selectors that finds a link giving both.
+  function itemRef(item) {
     const paged = plan.paged;
     const selectors = [].concat(paged.link || []);
     for (const selector of selectors) {
@@ -456,37 +458,54 @@
       const url = link && safe(() => new URL(link.getAttribute('href'), location.href));
       if (!url) continue;
       const path = paged.linkPath ? (url.pathname.match(paged.linkPath) || [])[0] : url.pathname;
-      if (path) return url.origin + path;
+      const id = path && paged.linkId ? (path.match(paged.linkId) || [])[1] : null;
+      if (path && id) return { url: url.origin + path, id: id };
     }
     return null;
   }
 
-  // Where a save goes. While Rot Report is recording the page, the post is
-  // marked as saved, with its address, for Rot Report to keep; the site's
-  // own save control is not pressed. Otherwise Save presses that control,
-  // exactly as your finger would, so a save is never lost. A post that is
-  // already saved on the site is left saved.
+  // Presses the site's own save control on a post, exactly as your finger
+  // would. A post that is already saved on the site is left saved. False
+  // when the post has no such control.
+  function pressSiteSave(item, paged) {
+    if (paged.saved && safe(() => item.querySelector(paged.saved))) return true;
+    const control = paged.save ? safe(() => item.querySelector(paged.save)) : null;
+    if (!control) {
+      showToast('Couldn\'t find Save on this post');
+      return false;
+    }
+    const button = control.closest('button, [role="button"], a') || control;
+    // A click made here is not a trusted one, so the engine's own click
+    // handler doesn't read it as you opening the post.
+    button.click();
+    return true;
+  }
+
+  // Where a save goes. With a host that keeps saves, the post is offered to
+  // it first, and the site's own save control is not pressed if the host
+  // says it kept the post. If the host says no, fails, or hasn't answered
+  // in three seconds, Save presses the site's control, so a save is never
+  // lost. Without such a host Save presses the site's control at once.
   function saveItem() {
     actOnItem('save', item => {
       const paged = plan.paged;
-      if (recorderOn()) {
-        const url = itemUrl(item);
-        if (url) item.setAttribute(ITEM_URL_ATTR, url);
-        else item.removeAttribute(ITEM_URL_ATTR);
-        showToast('Saved to Rot Report');
-        return true;
-      }
-      if (paged.saved && safe(() => item.querySelector(paged.saved))) return true;
-      const control = paged.save ? safe(() => item.querySelector(paged.save)) : null;
-      if (!control) {
-        showToast('Couldn\'t find Save on this post');
-        return false;
-      }
-      const button = control.closest('button, [role="button"], a') || control;
-      // A click made here is not a trusted one, so the engine's own click
-      // handler doesn't read it as you opening the post.
-      button.click();
-      return true;
+      const ref = saver ? itemRef(item) : null;
+      if (!ref) return pressSiteSave(item, paged);
+      if (saving) return false;
+      saving = item;
+      let timer = null;
+      const done = kept => {
+        if (saving !== item) return;
+        saving = null;
+        clearTimeout(timer);
+        if (kept) showToast('Saved to Rot Report');
+        else if (!item.isConnected || !pressSiteSave(item, paged)) return;
+        if (pagedOn() && item.isConnected) moveOn(item, 'save');
+      };
+      timer = setTimeout(() => done(false), SAVER_WAIT_MS);
+      const ask = saver;
+      Promise.resolve().then(() => ask(ref)).then(kept => done(kept === true), () => done(false));
+      return false;
     });
   }
 
@@ -548,7 +567,6 @@
       else {
         // What you did to each post belongs to the mode; it goes with it.
         document.querySelectorAll('[' + ACTION_ATTR + ']').forEach(el => el.removeAttribute(ACTION_ATTR));
-        document.querySelectorAll('[' + ITEM_URL_ATTR + ']').forEach(el => el.removeAttribute(ITEM_URL_ATTR));
         feedTopPx = 0;
         feedTopMeasuredAt = 0;
         html.style.removeProperty(FEED_TOP_VAR);
@@ -1737,7 +1755,7 @@
       redirects,
       redirectedFrom,
       feedMode: filters.length && pagedOn() ? 'paged' : 'normal',
-      saveTo: recorderOn() ? 'recorder' : 'site',
+      saveTo: saver ? 'host' : 'site',
       usageKept: usageStore ? 'host' : 'page',
       hiddenTotal,
       filters: filterStates,
@@ -1918,7 +1936,7 @@
     cutoffs = [];
   }
 
-  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, setForeground, setRecorder, setUsageStore };
+  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, setForeground, setSaver, setUsageStore };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

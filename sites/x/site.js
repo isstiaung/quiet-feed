@@ -231,6 +231,7 @@
         // each post; the older layout has the link around the post's time.
         link: ['a[href*="/status/"][aria-hidden="true"]', 'a[href*="/status/"]:has(time)', 'a[href*="/status/"]'],
         linkPath: /^\/[^/]+\/status\/\d+/,
+        linkId: /\/status\/(\d+)/,
       },
     },
     ],

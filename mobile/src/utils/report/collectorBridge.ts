@@ -6,24 +6,27 @@
  * never given the token or the server address: it only posts each record to
  * the app, which does the sending.
  */
-import { COLLECTOR_SOURCE, COLLECTOR_VERSION } from '../../generated/rotReport';
+import { COLLECTOR_SOURCE } from '../../generated/rotReport';
 import type { CollectorConfig } from './reporter';
 
 const HANDLE = '__QF_RR';
 
 /**
- * Save in One at a Time goes to Rot Report only once the collector keeps a
- * saved post's address and sends it at once: core 0.1.8. Before that, Save
- * keeps pressing the site's own bookmark, so no save is lost.
+ * Save in One at a Time. Once the collector can keep a save (recordSave,
+ * from Rot Report core 0.1.8), the engine offers each saved post to it; the
+ * collector answers true only when it has recorded the save, and the engine
+ * presses the site's own bookmark otherwise. With an older collector, or
+ * none running, the engine is told there is no one to offer saves to.
  */
-export function collectorKeepsSaves(version: string = COLLECTOR_VERSION): boolean {
-  const [major, minor, patch] = version.split('.').map(part => parseInt(part, 10) || 0);
-  return major > 0 || minor > 1 || (minor === 1 && patch >= 8);
-}
-
-/** Tells the engine in the page whether this app is recording it. */
-function recorderCall(on: boolean): string {
-  return `try { window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.setRecorder && window.__INSTA_INJECTOR.setRecorder(${on ? 'true' : 'false'}); } catch (e) {}`;
+function saverCall(): string {
+  return `try {
+    var inj = window.__INSTA_INJECTOR;
+    var rr = window.${HANDLE};
+    if (inj && inj.setSaver) inj.setSaver(rr && typeof rr.recordSave === 'function' ? function (post) {
+      var c = window.${HANDLE};
+      return Promise.resolve(!!c && typeof c.recordSave === 'function' && c.recordSave({ item_id: post.id, url: post.url, at: Date.now() }) === true);
+    } : null);
+  } catch (e) {}`;
 }
 
 function literal(value: unknown): string {
@@ -49,7 +52,8 @@ export function buildCollectorScript(config: CollectorConfig, onScreen: boolean)
   return `
 (function () {
   try {
-    if (window.${HANDLE}) return;
+    // The engine may load after the collector: each run tells it again.
+    if (window.${HANDLE}) { ${saverCall()} return; }
     var hosts = ${literal(hosts)};
     var here = String(location.hostname || '').toLowerCase();
     var onSite = location.protocol === 'https:' && hosts.some(function (host) {
@@ -78,7 +82,7 @@ ${COLLECTOR_SOURCE}
       if (!document.documentElement) return false;
       try {
         collector.start();
-        ${collectorKeepsSaves() ? recorderCall(true) : ''}
+        ${saverCall()}
         var refused = (collector.debug().rejected_definitions || []).map(function (r) { return r.id; });
         if (refused.length) send({ rr: 1, kind: 'rejected', ids: refused });
       } catch (e) {
@@ -118,5 +122,5 @@ export function buildCollectorUpdateScript(config: CollectorConfig): string {
 
 /** Stops collecting on a page that is already open. */
 export function buildCollectorStopScript(): string {
-  return call(`c.stop(); delete window.${HANDLE};`) + ' ' + recorderCall(false) + ' true;';
+  return `try { var c = window.${HANDLE}; if (c) { c.stop(); delete window.${HANDLE}; } } catch (e) {} ${saverCall()} true;`;
 }

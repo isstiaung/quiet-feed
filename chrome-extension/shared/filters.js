@@ -44,7 +44,7 @@
  *                    below): 'ad', 'reel', 'suggested_post' and so on.
  *                    Leave it out for filters that hide navigation, counts
  *                    or badges.
- *   paged            { item, stretch?, path?, save?, saved?, link?, linkPath? } for a "one at a time"
+ *   paged            { item, stretch?, path?, save?, saved?, link?, linkPath?, linkId? } for a "one at a time"
  *                    filter: the selector for one feed item, and the paths
  *                    the mode applies on. `save` is the site's own save
  *                    control inside an item, which the Save button presses;
@@ -52,9 +52,10 @@
  *                    Without `save` there is no Save button. `link` is a
  *                    selector, or a list tried in order, for a link to the
  *                    item's own page; `linkPath` is a RegExp that keeps the
- *                    part of that link's path which is the item's address.
- *                    While Rot Report records the page, Save marks the item
- *                    with that address and leaves the site's control alone.
+ *                    part of that link's path which is the item's address,
+ *                    and `linkId` a RegExp whose first group is the site's
+ *                    id for the item in that path. A host that keeps saves
+ *                    itself is given both (see setSaver in the engine).
  *
  * Rules in js.selectors and js.textMatchers may also take `path`, a RegExp
  * the page's pathname must match for the rule to act. Their `action` is one
@@ -469,6 +470,7 @@
         // any link into the post (likes, comments), trimmed to the post.
         link: ['a[href*="/p/"]:has(time)', 'a[href*="/reel/"]:has(time)', 'a[href*="/p/"]', 'a[href*="/reel/"]'],
         linkPath: /^\/(?:[^/]+\/)?(?:p|reel)\/[^/]+\/?/,
+        linkId: /\/(?:p|reel)\/([^/]+)/,
       },
     },
 
@@ -780,6 +782,7 @@
         // each post; the older layout has the link around the post's time.
         link: ['a[href*="/status/"][aria-hidden="true"]', 'a[href*="/status/"]:has(time)', 'a[href*="/status/"]'],
         linkPath: /^\/[^/]+\/status\/\d+/,
+        linkId: /\/status\/(\d+)/,
       },
     },
     ],

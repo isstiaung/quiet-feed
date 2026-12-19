@@ -302,6 +302,7 @@
         // any link into the post (likes, comments), trimmed to the post.
         link: ['a[href*="/p/"]:has(time)', 'a[href*="/reel/"]:has(time)', 'a[href*="/p/"]', 'a[href*="/reel/"]'],
         linkPath: /^\/(?:[^/]+\/)?(?:p|reel)\/[^/]+\/?/,
+        linkId: /\/(?:p|reel)\/([^/]+)/,
       },
     },
 

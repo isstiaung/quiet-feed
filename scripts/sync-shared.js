@@ -109,7 +109,7 @@ export interface FilterDefinition {
   block?: FilterBlockRule[];
   kind?: string;
   group: 'hide' | 'feed' | 'time';
-  paged?: { item: string; stretch?: string; path?: RegExp; save?: string; saved?: string; link?: string | string[]; linkPath?: RegExp };
+  paged?: { item: string; stretch?: string; path?: RegExp; save?: string; saved?: string; link?: string | string[]; linkPath?: RegExp; linkId?: RegExp };
   css?: unknown[];
   js?: unknown;
 }
