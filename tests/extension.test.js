@@ -242,6 +242,56 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     check('popup status counts what is hidden on X', /^\d+ things? hidden on this page/.test(xOpen.status), xOpen.status);
     await xPopup.close();
 
+    // Save in One at a Time asks Rot Report's extension; nothing about the
+    // save goes on the page. With no Rot Report installed, the site's own
+    // bookmark is pressed.
+    await worker.evaluate(() => new Promise(done => chrome.storage.sync.get(['enabledFilters'], r => {
+      chrome.storage.sync.set({ enabledFilters: Object.assign({}, r.enabledFilters, { xPagedFeed: true }) }, done);
+    })));
+    await xPage.bringToFront();
+    await xPage.waitForSelector('[data-ind-ui="save"]', { timeout: 4000 }).catch(() => {});
+    const saveOnX = async () => {
+      await xPage.evaluate(() => {
+        document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
+        document.getElementById('x-bookmark').setAttribute('data-testid', 'bookmark');
+        window.__saves = 0;
+        document.getElementById('cell-normal').scrollIntoView({ block: 'start' });
+      });
+      await xPage.waitForTimeout(500);
+      await xPage.click('[data-ind-ui="save"]');
+      await xPage.waitForTimeout(900);
+      return xPage.evaluate(() => ({
+        mark: document.getElementById('cell-normal').getAttribute('data-ind-action'),
+        presses: window.__saves || 0,
+        written: document.querySelectorAll('[data-ind-item-url], [data-rotreport]').length,
+      }));
+    };
+    const alone = await saveOnX();
+    check('without Rot Report, Save presses the site\'s bookmark', alone.mark === 'save' && alone.presses === 1, JSON.stringify(alone));
+    // Rot Report answers that it kept the post.
+    const stubbed = await worker.evaluate(() => {
+      self.__sent = [];
+      self.__reply = { ok: true };
+      const real = chrome.runtime.sendMessage;
+      try {
+        chrome.runtime.sendMessage = (id, message, callback) => { self.__sent.push({ id, message }); callback(self.__reply); };
+      } catch (e) { return false; }
+      return chrome.runtime.sendMessage !== real;
+    });
+    check('the test can stand in for Rot Report', stubbed, '');
+    const keptByRot = await saveOnX();
+    const sent = await worker.evaluate(() => self.__sent);
+    const one = (sent[0] || {}).message || {};
+    check('Save hands the post to Rot Report\'s extension and leaves the bookmark alone',
+      keptByRot.mark === 'save' && keptByRot.presses === 0 && sent.length === 1 && sent[0].id === 'nhcejipnkmlobheepoiljoggjffamkjp'
+      && one.type === 'save' && one.tabId === xTabId && one.platform === 'x' && /^\d+$/.test(one.item_id || '')
+      && one.url === `${X}/` + one.url.split('/').slice(3).join('/') && one.url.endsWith('/status/' + one.item_id) && typeof one.at === 'number',
+      JSON.stringify({ keptByRot, sent }));
+    check('nothing about the save is written on the page', keptByRot.written === 0, String(keptByRot.written));
+    await worker.evaluate(() => { self.__sent = []; self.__reply = { ok: false, reason: 'unpaired' }; });
+    const refusedByRot = await saveOnX();
+    check('when Rot Report does not keep the post, Save presses the site\'s bookmark', refusedByRot.mark === 'save' && refusedByRot.presses === 1 && (await worker.evaluate(() => self.__sent.length)) === 1, JSON.stringify(refusedByRot));
+
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {
     check('suite crashed', false, e.stack);

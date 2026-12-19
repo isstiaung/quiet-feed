@@ -182,17 +182,18 @@ async function suitePaged(browser, tag) {
     top: Math.round(document.getElementById('cell-normal-2').getBoundingClientRect().top),
   }));
   await page.evaluate(() => {
-    document.documentElement.setAttribute('data-rotreport', 'recording');
+    window.__offered = [];
+    window.__INSTA_INJECTOR.setSaver(post => { window.__offered.push(post); return Promise.resolve(true); });
     document.getElementById('cell-normal').removeAttribute('data-ind-action');
     document.getElementById('cell-normal').scrollIntoView({ block: 'start' });
   });
   await page.waitForTimeout(500);
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(600);
-  const keptOld = await page.evaluate(() => ({ url: document.getElementById('cell-normal').getAttribute('data-ind-item-url'), presses: window.__saves || 0 }));
-  check(S, 'the older layout gives the post\'s address too', /^https:\/\/x\.com\/[^/]+\/status\/\d+$/.test(keptOld.url || '') && keptOld.presses === 1, JSON.stringify(keptOld));
+  const keptOld = await page.evaluate(() => ({ post: window.__offered[0] || {}, presses: window.__saves || 0 }));
+  check(S, 'the older layout gives the post\'s address and id too', /^https:\/\/x\.com\/[^/]+\/status\/\d+$/.test(keptOld.post.url || '') && /^\d+$/.test(keptOld.post.id || '') && keptOld.post.url.endsWith('/' + keptOld.post.id) && keptOld.presses === 1, JSON.stringify(keptOld));
   await page.evaluate(() => {
-    document.documentElement.removeAttribute('data-rotreport');
+    window.__INSTA_INJECTOR.setSaver(null);
     document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
     document.getElementById('cell-normal-2').scrollIntoView({ block: 'start' });
   });
@@ -272,10 +273,11 @@ async function suitePagedList(browser, tag) {
   }));
   check(S, 'Save presses the bookmark on a post in the list', saved.mark === 'save' && saved.presses === 1 && saved.label === 'true', JSON.stringify(saved));
 
-  // While Rot Report records the page, the save is kept there.
+  // A host that keeps saves is given the post.
   await page.evaluate(() => {
     document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
-    document.documentElement.setAttribute('data-rotreport', 'recording');
+    window.__offered = [];
+    window.__INSTA_INJECTOR.setSaver(post => { window.__offered.push(post); return Promise.resolve(true); });
     document.getElementById('li-2').scrollIntoView({ block: 'start' });
   });
   await page.waitForTimeout(500);
@@ -284,11 +286,11 @@ async function suitePagedList(browser, tag) {
   await page.waitForTimeout(600);
   const kept = await page.evaluate(() => ({
     mark: document.getElementById('li-2').getAttribute('data-ind-action'),
-    url: document.getElementById('li-2').getAttribute('data-ind-item-url'),
+    post: window.__offered[0] || {},
     presses: window.__saves || 0,
   }));
-  check(S, 'while Rot Report records, Save marks the post with its own address, not the quoted post\'s', kept.mark === 'save' && kept.url === X + '/another/status/2' && kept.presses === pressesBefore, JSON.stringify(kept));
-  await page.evaluate(() => document.documentElement.removeAttribute('data-rotreport'));
+  check(S, 'a host that keeps saves is given the post\'s own address and id, not the quoted post\'s', kept.mark === 'save' && kept.post.url === X + '/another/status/2' && kept.post.id === '2' && kept.presses === pressesBefore, JSON.stringify(kept));
+  await page.evaluate(() => window.__INSTA_INJECTOR.setSaver(null));
 
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
   await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});

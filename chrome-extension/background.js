@@ -1,5 +1,7 @@
 /**
- * Service worker — fills in defaults when the extension is updated.
+ * Service worker — fills in defaults when the extension is updated, and
+ * hands saved posts to Rot Report (see the end of this file).
+ *
  * Existing choices are kept. Filters added since the last version get their
  * default, except for someone who had switched every filter off.
  *
@@ -22,4 +24,47 @@ chrome.runtime.onInstalled.addListener((details) => {
       filterSettings: resolveSettings(result.filterSettings),
     });
   });
+});
+
+// Save in One at a Time. Rot Report is a separate extension; this one talks
+// to it directly, so nothing about a save is written on the page. Rot Report
+// answers { ok: true } only once it has recorded the post from that tab.
+// Anything else (not installed, not recording, an error, no answer) is "not
+// kept", and the page then presses the site's own bookmark.
+const ROT_REPORT_ID = 'nhcejipnkmlobheepoiljoggjffamkjp';
+
+function siteOf(address) {
+  try {
+    return self.__INSTA_FILTER_STATE.siteForHost(new URL(address).hostname);
+  } catch (e) {
+    return null;
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.type !== 'quiet-feed:save') return;
+  const tab = sender && sender.tab;
+  const site = sender && sender.frameId === 0 ? siteOf(sender.url) : null;
+  const post = siteOf(message.url);
+  // Only a post on the site's own pages, from the tab's main page.
+  if (!tab || !site || !post || post.id !== site.id || typeof message.id !== 'string' || !message.id) {
+    sendResponse(false);
+    return;
+  }
+  try {
+    chrome.runtime.sendMessage(ROT_REPORT_ID, {
+      type: 'save',
+      tabId: tab.id,
+      platform: site.id,
+      item_id: message.id,
+      url: message.url,
+      at: typeof message.at === 'number' ? message.at : Date.now(),
+    }, (reply) => {
+      sendResponse(!chrome.runtime.lastError && !!reply && reply.ok === true);
+    });
+  } catch (e) {
+    sendResponse(false);
+    return;
+  }
+  return true;
 });

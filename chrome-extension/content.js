@@ -32,6 +32,21 @@
     },
   };
 
+  // Save in One at a Time offers the post to Rot Report, if that extension
+  // is installed and recording this tab. The background worker asks it; the
+  // answer is true only when Rot Report has the post. Nothing about a save
+  // is written on the page.
+  const keepPost = (post) => new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage(
+        { type: 'quiet-feed:save', id: post.id, url: post.url, at: Date.now() },
+        (kept) => resolve(!chrome.runtime.lastError && kept === true)
+      );
+    } catch (e) {
+      resolve(false);
+    }
+  });
+
   // Both reads are asked for at once; the engine starts when both are in.
   // Missing entries fall back to each filter's default inside the engine.
   let choices = null;
@@ -39,6 +54,7 @@
   const begin = () => {
     if (!choices || !usageRead) return;
     injector.setUsageStore(usageStore);
+    injector.setSaver(keepPost);
     injector.initFilters(FILTERS, choices.enabledFilters || {}, choices.filterSettings || {});
   };
   chrome.storage.local.get(USAGE_KEY, (kept) => {

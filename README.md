@@ -42,7 +42,7 @@ Time Limit and One at a Time.
 | Hide Notification Badges | Hides red dots, unread counts and the count in the tab title. |
 | Stop Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | Off to start. Shows a stop screen after your chosen minutes per day. Messages stay open, and you can take 5 more minutes. |
-| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post. Skip moves on; Save presses Instagram's own bookmark on the post (or, while Rot Report is recording the page, keeps the post in Rot Report instead), then moves on. |
+| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post. Skip moves on; Save presses Instagram's own bookmark on the post (or, in the extension, hands the post to the Rot Report extension instead when that is installed and recording the tab), then moves on. |
 
 ### X
 
@@ -57,7 +57,7 @@ Time Limit and One at a Time.
 | Hide Notification Badges | Hides unread counts and the count in the tab title. |
 | Stop Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | Off to start. A separate daily limit for X, with its own minutes. |
-| One at a Time | Off to start. Shows one post per screen on your home timeline. Skip moves on; Save presses the post's own bookmark where X shows one (or, while Rot Report is recording the page, keeps the post in Rot Report instead), then moves on. |
+| One at a Time | Off to start. Shows one post per screen on your home timeline. Skip moves on; Save presses the post's own bookmark where X shows one (or, in the extension, hands the post to the Rot Report extension instead when that is installed and recording the tab), then moves on. |
 
 The extension's popup shows the settings for the site you are on (a switch
 at the top changes site), how many things each filter is hiding on the open
@@ -156,6 +156,10 @@ own.
   (so it can show that site's settings) and nothing about any other tab. It
   runs only on instagram.com, x.com and twitter.com. Your filter choices sync through your
   browser account.
+- When you press Save in One at a Time, the extension offers that post's
+  address to the Rot Report extension, if you have it installed. That is a
+  message between the two extensions on your computer; the website can't see
+  it, and nothing is sent if Rot Report isn't there.
 - The app stores your choices on the device.
 - Today's count for the daily limit stays on your device. The extension
   keeps it in its own storage, where the site can't read or change it. The

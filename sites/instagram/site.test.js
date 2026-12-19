@@ -487,45 +487,76 @@ async function suitePaged(browser, tag) {
   const none = await page.evaluate(ids => ({ mark: document.getElementById(ids[2]).getAttribute('data-ind-action'), top: Math.round(document.getElementById(ids[2]).getBoundingClientRect().top) }), layout.ids);
   check(S, 'a post with no bookmark is not marked saved, and you stay on it', none.mark === null && Math.abs(none.top) < 3 && /Save/.test(await toast(page) || ''), JSON.stringify(none) + ' ' + await toast(page));
 
-  // While Rot Report records the page, Save is kept there, not on the site.
-  check(S, 'saves go to the site while nothing is recording', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'site', '');
-  await page.evaluate(() => {
+  // A host that keeps saves itself (the extension, for Rot Report) is
+  // offered the post first; the site's bookmark is pressed only if it says no.
+  check(S, 'saves go to the site when no host keeps them', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'site', '');
+  const fresh = (id) => page.evaluate(id => {
     document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
     document.querySelector('#save-normal svg').setAttribute('aria-label', 'Save');
     window.__saves = 0;
-    document.documentElement.setAttribute('data-rotreport', 'recording');
-    window.scrollTo(0, 0);
+    window.__offered = [];
+    document.getElementById(id).scrollIntoView({ block: 'start' });
+  }, id);
+  await page.evaluate(() => {
+    window.__answer = () => Promise.resolve(true);
+    window.__INSTA_INJECTOR.setSaver(post => { window.__offered.push(post); return window.__answer(); });
   });
+  await fresh(layout.ids[0]);
   await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(700);
-  const kept = await page.evaluate(ids => ({
-    mark: document.getElementById(ids[0]).getAttribute('data-ind-action'),
-    url: document.getElementById(ids[0]).getAttribute('data-ind-item-url'),
+  const state = (i) => page.evaluate(([ids, i]) => ({
+    mark: document.getElementById(ids[i]).getAttribute('data-ind-action'),
+    offered: window.__offered,
     presses: window.__saves || 0,
     to: window.__INSTA_INJECTOR.inspect().saveTo,
-    top: Math.round(document.getElementById(ids[1]).getBoundingClientRect().top),
-  }), layout.ids);
-  check(S, 'while Rot Report records, Save marks the post with its address and leaves the bookmark alone',
-    kept.mark === 'save' && kept.url === IG + '/p/abc/' && kept.presses === 0 && kept.to === 'recorder' && Math.abs(kept.top) < 3 && /Rot Report/.test(await toast(page) || ''), JSON.stringify(kept));
-  // The third post has no bookmark and no link: it is still kept.
-  await page.evaluate(ids => document.getElementById(ids[2]).scrollIntoView({ block: 'start' }), layout.ids);
+    nextTop: ids[i + 1] ? Math.round(document.getElementById(ids[i + 1]).getBoundingClientRect().top) : null,
+    written: document.querySelectorAll('[data-ind-item-url], [data-rotreport]').length,
+  }), [layout.ids, i]);
+  const kept = await state(0);
+  check(S, 'a host that keeps saves is given the post\'s address and id, and the bookmark is left alone',
+    kept.mark === 'save' && kept.offered.length === 1 && kept.offered[0].url === IG + '/p/abc/' && kept.offered[0].id === 'abc' && kept.presses === 0 && kept.to === 'host' && Math.abs(kept.nextTop) < 3 && /Rot Report/.test(await toast(page) || ''), JSON.stringify(kept));
+  check(S, 'the post\'s address is not written on the page', kept.written === 0, String(kept.written));
+  // The host says no: the site's bookmark is pressed, so the save isn't lost.
+  await page.evaluate(() => { window.__answer = () => Promise.resolve(false); });
+  await fresh(layout.ids[0]);
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(700);
+  const refused = await state(0);
+  check(S, 'when the host does not keep the post, Save presses the site\'s bookmark', refused.mark === 'save' && refused.offered.length === 1 && refused.presses === 1 && Math.abs(refused.nextTop) < 3, JSON.stringify(refused));
+  // The host fails outright.
+  await page.evaluate(() => { window.__answer = () => { throw new Error('gone'); }; });
+  await fresh(layout.ids[0]);
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(700);
+  const failed = await state(0);
+  check(S, 'when the host fails, Save presses the site\'s bookmark', failed.mark === 'save' && failed.presses === 1, JSON.stringify(failed));
+  // The host never answers: a second press does nothing, and after three
+  // seconds the site's bookmark is pressed once.
+  await page.evaluate(() => { window.__answer = () => new Promise(() => {}); });
+  await fresh(layout.ids[0]);
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(300);
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(300);
+  const waiting = await state(0);
+  check(S, 'while the host is asked, the post stays put and is offered once', waiting.mark === null && waiting.offered.length === 1 && waiting.presses === 0, JSON.stringify(waiting));
+  await page.waitForTimeout(3200);
+  const late = await state(0);
+  check(S, 'a host that doesn\'t answer in three seconds counts as no', late.mark === 'save' && late.offered.length === 1 && late.presses === 1 && Math.abs(late.nextTop) < 3, JSON.stringify(late));
+  // The third post has no link: it can't be offered, so it goes to the site.
+  await page.evaluate(() => { window.__answer = () => Promise.resolve(true); });
+  await fresh(layout.ids[2]);
   await page.waitForTimeout(400);
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(500);
-  const bare = await page.evaluate(ids => ({ mark: document.getElementById(ids[2]).getAttribute('data-ind-action'), url: document.getElementById(ids[2]).getAttribute('data-ind-item-url') }), layout.ids);
-  check(S, 'a post with no bookmark can be saved to Rot Report', bare.mark === 'save' && bare.url === null, JSON.stringify(bare));
-  // The mark gone, saves go back to the site.
-  await page.evaluate(() => { document.documentElement.removeAttribute('data-rotreport'); document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
-  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
-  await page.click('[data-ind-ui="save"]');
-  await page.waitForTimeout(600);
-  const back = await page.evaluate(() => ({ presses: window.__saves || 0, to: window.__INSTA_INJECTOR.inspect().saveTo }));
-  check(S, 'once Rot Report stops recording, Save presses the site\'s bookmark again', back.presses === 1 && back.to === 'site', JSON.stringify(back));
-  // An app that records the page itself says so without a mark.
-  await page.evaluate(() => window.__INSTA_INJECTOR.setRecorder(true));
-  check(S, 'a host app can say it is recording', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'recorder' && !(await page.evaluate(() => document.documentElement.hasAttribute('data-rotreport'))), '');
-  await page.evaluate(() => window.__INSTA_INJECTOR.setRecorder(false));
+  const bare = await state(2);
+  check(S, 'a post with no address is not offered to the host', bare.offered.length === 0 && bare.mark === null, JSON.stringify(bare));
+  await page.evaluate(() => window.__INSTA_INJECTOR.setSaver(null));
+  check(S, 'without a host, saves go to the site again', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'site', '');
   await page.evaluate(ids => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById(ids[1]).scrollIntoView({ block: 'start' }); }, layout.ids);
   await page.waitForTimeout(300);
 
