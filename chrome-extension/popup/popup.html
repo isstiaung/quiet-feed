@@ -10,13 +10,19 @@
   <div class="container">
     <header>
       <h1>Quiet Feed</h1>
-      <p class="subtitle">Choose what to hide on Instagram and X</p>
+      <div id="sites" class="sites" role="tablist" aria-label="Site"></div>
     </header>
-    <p id="status" class="status" role="status" hidden></p>
+    <div id="status" class="status" role="status"></div>
     <div id="filters-list"></div>
     <footer>
-      <button id="toggle-all" class="toggle-all-btn">Disable All</button>
-      <button id="copy-report" class="link-btn" hidden>Copy diagnostics for a bug report</button>
+      <div class="footer-actions">
+        <button id="defaults" class="footer-btn" type="button">Back to defaults</button>
+        <button id="all-off" class="footer-btn" type="button">Turn all off</button>
+      </div>
+      <div class="footer-meta">
+        <button id="copy-report" class="link-btn" type="button" hidden>Copy diagnostics</button>
+        <span id="version" class="version"></span>
+      </div>
     </footer>
   </div>
   <script src="../shared/filters.js"></script>

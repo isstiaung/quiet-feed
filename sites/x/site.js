@@ -36,6 +36,7 @@
     filters: [
     {
       id: 'xFollowingTab',
+      group: 'feed',
       label: 'Following Feed',
       description: 'Open the Following tab instead of For you, and hide For you',
       defaultEnabled: true,
@@ -185,6 +186,7 @@
     },
     {
       id: 'xAutoplay',
+      group: 'feed',
       label: 'Autoplay',
       description: 'Stop videos from playing until you tap them',
       defaultEnabled: true,
@@ -192,6 +194,7 @@
     },
     {
       id: 'xDailyLimit',
+      group: 'time',
       label: 'Daily Time Limit',
       description: 'Show a stop screen once your daily time is up. Messages stay open',
       defaultEnabled: true,
@@ -205,6 +208,7 @@
     },
     {
       id: 'xPagedFeed',
+      group: 'feed',
       label: 'One at a Time',
       description: 'Show one post per screen on your home timeline, with Skip and Save buttons',
       defaultEnabled: false,

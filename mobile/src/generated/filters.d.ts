@@ -37,6 +37,7 @@ export interface FilterDefinition {
   setting?: FilterSetting;
   block?: FilterBlockRule[];
   kind?: string;
+  group: 'hide' | 'feed' | 'time';
   paged?: { item: string; path?: RegExp; save?: string; saved?: string };
   css?: unknown[];
   js?: unknown;

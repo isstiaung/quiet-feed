@@ -132,6 +132,7 @@
     },
     {
       id: 'followingFeed',
+      group: 'feed',
       label: 'Following Feed',
       description: 'Open the chronological feed of accounts you follow instead of For You',
       defaultEnabled: true,
@@ -263,6 +264,7 @@
     },
     {
       id: 'autoplay',
+      group: 'feed',
       label: 'Autoplay',
       description: 'Stop videos from playing until you tap them',
       defaultEnabled: true,
@@ -270,6 +272,7 @@
     },
     {
       id: 'dailyLimit',
+      group: 'time',
       label: 'Daily Time Limit',
       description: 'Show a stop screen once your daily time is up. Messages stay open',
       defaultEnabled: true,
@@ -283,6 +286,7 @@
     },
     {
       id: 'pagedFeed',
+      group: 'feed',
       label: 'One at a Time',
       description: 'Show one post per screen on your feed, with Skip and Save buttons',
       defaultEnabled: false,
