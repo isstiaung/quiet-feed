@@ -131,9 +131,19 @@ export class Reporter {
       if (saved && typeof saved === 'object') this.p = { ...this.blank(), ...saved };
     } catch { /* start fresh */ }
     if (!this.p.definitions || typeof this.p.definitions !== 'object') this.p.definitions = {};
-    this.recheckDefinitions();
-    // Paired means a token is really there.
-    if (this.p.paired && !(await this.safe(() => this.deps.token.get()))) this.p.paired = false;
+    try {
+      this.recheckDefinitions();
+    } catch {
+      // Stored definitions that can't even be checked are dropped; the ones
+      // this build ships are used.
+      this.p.definitions = {};
+    }
+    // Paired means a token is really there. A read that fails says nothing
+    // either way, so the pairing is left alone.
+    if (this.p.paired) {
+      const stored = await this.readToken();
+      if (stored.read && !stored.token) this.p.paired = false;
+    }
     if (this.collecting) {
       try {
         this.buffer.restore(JSON.parse((await this.deps.records.get()) || 'null'));
@@ -183,6 +193,15 @@ export class Reporter {
     this.buffer.clear();
     this.buffer.dirty = false;
     await this.safe(() => this.deps.records.remove());
+  }
+
+  /** The stored token, and whether the storage could be read at all. */
+  private async readToken(): Promise<{ read: boolean; token: string | null }> {
+    try {
+      return { read: true, token: (await this.deps.token.get()) || null };
+    } catch {
+      return { read: false, token: null };
+    }
   }
 
   private async safe<T>(fn: () => Promise<T>): Promise<T | null> {
@@ -249,6 +268,8 @@ export class Reporter {
   async setEnabled(enabled: boolean): Promise<void> {
     if (this.p.enabled === enabled) return;
     this.p.enabled = enabled;
+    // A refresh already on its way stops at its next step.
+    if (!enabled) this.generation++;
     // The file is removed whether or not anything is in memory: records
     // can be on disk that were never read back in.
     if (!enabled) await this.dropRecords();
@@ -368,8 +389,11 @@ export class Reporter {
     if (!this.active || this.p.needsRepair || !this.p.server) return;
     const generation = this.generation;
     const stale = () => generation !== this.generation;
-    const token = await this.safe(() => this.deps.token.get());
+    const stored = await this.readToken();
     if (stale()) return;
+    // Storage that can't be read right now: try again at the next sync.
+    if (!stored.read) return;
+    const token = stored.token;
     if (!token) {
       this.p.paired = false;
       await this.dropRecords();

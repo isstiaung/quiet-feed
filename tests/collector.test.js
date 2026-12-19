@@ -223,6 +223,35 @@ async function suiteOffSite(browser, tag) {
     }), DEVICE);
     check(S, `${new URL(url).hostname} gets no collector and nothing is sent`, state.handle === 'undefined' && state.sent === 0 && !state.knowsDevice, JSON.stringify(state));
   }
+  // A page that has replaced the language's own functions, to pass the
+  // host check or to read the script that calls them.
+  await gotoSafe(page, 'https://news.example/home');
+  const hostile = await page.evaluate(([start, update, device]) => {
+    const seen = [];
+    const note = fn => { try { seen.push(String(fn)); } catch (e) {} };
+    const spy = (owner, name, result) => {
+      const real = owner[name];
+      owner[name] = function () {
+        try { note(arguments.callee.caller); } catch (e) {}
+        try { for (const a of arguments) seen.push(typeof a === 'function' ? String(a) : JSON.stringify(a)); } catch (e) {}
+        return result === undefined ? real.apply(this, arguments) : result;
+      };
+    };
+    spy(String.prototype, 'toLowerCase', 'x.com');
+    spy(String.prototype, 'slice', '.x.com');
+    spy(Array.prototype, 'some', true);
+    spy(Array.prototype, 'indexOf', 0);
+    spy(RegExp.prototype, 'test', true);
+    window.String = function () { try { note(arguments.callee.caller); } catch (e) {} return 'x.com'; };
+    const fake = { updateSettings: function (v) { seen.push(JSON.stringify(v)); note(arguments.callee.caller); }, updateDefinitions: function (v) { seen.push(JSON.stringify(v)); }, setHints() {}, flush() {}, stop() {} };
+    Object.defineProperty(window, '__QF_RR', { configurable: true, get() { try { note(arguments.callee.caller); } catch (e) {} return fake; } });
+    window.__sent.length = 0;
+    try { (0, eval)(start); } catch (e) {}
+    try { (0, eval)(update); } catch (e) {}
+    const hit = seen.find(text => String(text).includes(device) || String(text).includes('secret-marker'));
+    return { leaked: hit !== undefined, sent: window.__sent.length, seen: seen.length, hit: hit === undefined ? '' : String(hit).slice(0, 300) };
+  }, [bridge.buildCollectorScript({ ...CONFIG, settings: { note: 'secret-marker' } }, true), bridge.buildCollectorUpdateScript({ ...CONFIG, settings: { note: 'secret-marker' } }), DEVICE]);
+  check(S, 'a page that replaces built-in functions still learns no device id or settings', hostile.leaked === false && hostile.sent === 0, JSON.stringify(hostile));
   await context.close();
 }
 

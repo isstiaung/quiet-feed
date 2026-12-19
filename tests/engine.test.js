@@ -9,7 +9,8 @@ const path = require('path');
 const { chromium, webkit } = require('playwright');
 const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast } = require('./helpers');
 
-const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript } = require('./.compiled/utils/filterBridge.js');
+const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript, buildStateScript } = require('./.compiled/utils/filterBridge.js');
+const view = require('./.compiled/utils/settingsView.js');
 const mobile = require('./.compiled/utils/filters.js');
 const theme = require('./.compiled/utils/theme.js');
 
@@ -105,6 +106,20 @@ async function suiteMobileBridge(browser, tag) {
 
   await page.evaluate(buildToastScript('Hello from the app'));
   check(S, 'native toast shows', (await toast(page)) === 'Quiet Feed: Hello from the app', await toast(page));
+  // Settings asks the page what it is doing, for its counts.
+  await page.evaluate(() => { window.__posted = []; window.ReactNativeWebView = { postMessage: m => window.__posted.push(m) }; });
+  await page.evaluate(buildStateScript());
+  const posted = await page.evaluate(() => window.__posted);
+  const state = posted.length === 1 && view.isStateMessage(posted[0]) ? view.readState(posted[0], 'instagram') : null;
+  const truth = await page.evaluate(() => { const s = window.__INSTA_INJECTOR.inspect(); return { total: s.hiddenTotal, ads: s.filters.ads }; });
+  check(S, 'a page answers Settings with what it has hidden', !!state && state.hiddenTotal === truth.total && state.hiddenTotal > 0
+    && state.hidden.ads === (truth.ads.enabled ? truth.ads.hidden : 0), JSON.stringify({ posted: posted.length, state: state && { t: state.hiddenTotal, h: state.hidden }, truth }));
+  check(S, 'the answer is not read as another site\'s', posted.length === 1 && view.readState(posted[0], 'x') === null, '');
+  const card = state ? view.statusCard('instagram', true, state) : null;
+  check(S, 'Settings shows the count for the open page', !!card && card.tone !== 'idle' && card.number === String(truth.total) && /hidden on this page/.test(card.main), JSON.stringify(card));
+  const shared = state ? JSON.parse(view.diagnosticsText('9.9.9', state)) : {};
+  check(S, 'diagnostics carry the version and the engine\'s whole snapshot', shared.quietFeed === '9.9.9' && !!shared.state && shared.state.site === 'instagram' && shared.state.engine === 'running' && typeof shared.state.path === 'string', JSON.stringify(shared).slice(0, 200));
+
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -155,6 +170,59 @@ function unitChecks() {
   const defaults = mobile.getDefaults();
   check(S, 'the daily limit and One at a Time start off, everything else on',
     Object.keys(defaults).filter(id => !defaults[id]).sort().join(',') === 'dailyLimit,pagedFeed,xDailyLimit,xPagedFeed', JSON.stringify(defaults));
+
+  // The app's Settings: one site at a time, in the popup's sections.
+  const igSections = view.sectionsFor('instagram');
+  const xSections = view.sectionsFor('x');
+  const idsOf = sections => sections.flatMap(section => section.data.map(f => f.id));
+  check(S, 'Settings lists each site\'s filters once, under the popup\'s headings',
+    igSections.map(s => s.title).join('|') === 'On the page|Your feed|Time' && xSections.map(s => s.title).join('|') === 'On the page|Your feed|Time'
+    && idsOf(igSections).sort().join() === mobile.filtersForSite('instagram').map(f => f.id).sort().join()
+    && idsOf(xSections).sort().join() === mobile.filtersForSite('x').map(f => f.id).sort().join()
+    && !idsOf(igSections).some(id => idsOf(xSections).includes(id)), JSON.stringify([igSections.map(s => s.title), xSections.map(s => s.title)]));
+  check(S, 'Settings opens on the site you were on, or the first if it doesn\'t know it',
+    view.siteToShow('x') === 'x' && view.siteToShow('instagram') === 'instagram' && view.siteToShow('') === 'instagram' && view.siteToShow('nope') === 'instagram' && view.siteToShow(undefined) === 'instagram', '');
+  const mine = { ...defaults, ads: false, xAds: false, dailyLimit: true };
+  const mySettings = { ...mobile.getSettingDefaults(), dailyLimitMinutes: 60, xDailyLimitMinutes: 15 };
+  const igOff = view.withSiteOff('instagram', mine);
+  check(S, '"Turn all off" turns off the shown site only',
+    view.siteAllOff('instagram', igOff) && !view.siteAllOff('x', igOff) && mobile.filtersForSite('x').every(f => igOff[f.id] === mine[f.id]) && !view.siteAllOff('instagram', mine), JSON.stringify(igOff));
+  const igBack = view.withSiteDefaults('instagram', mine, mySettings);
+  check(S, '"Back to defaults" resets the shown site only, with its settings',
+    view.siteAtDefaults('instagram', igBack.enabledMap, igBack.settings) && !view.siteAtDefaults('instagram', mine, mySettings)
+    && igBack.enabledMap.ads === true && igBack.enabledMap.dailyLimit === false && igBack.settings.dailyLimitMinutes === mobile.getSettingDefaults().dailyLimitMinutes
+    && igBack.enabledMap.xAds === false && igBack.settings.xDailyLimitMinutes === 15 && !view.siteAtDefaults('x', igBack.enabledMap, igBack.settings), JSON.stringify(igBack));
+  // What a page may say about itself: a page can post anything.
+  const say = state => JSON.stringify({ qf: 1, kind: 'state', state });
+  const honest = { site: 'instagram', engine: 'running', hiddenTotal: 3, filters: { ads: { enabled: true, hidden: 2 }, reels: { enabled: false, hidden: 9 }, xAds: { enabled: true, hidden: 5 }, made: { enabled: true, hidden: 1 } }, limit: { state: 'counting', usedSeconds: 600, allowedSeconds: 1800 } };
+  const read = view.readState(say(honest), 'instagram');
+  check(S, 'a page\'s answer gives counts for that site\'s switched-on filters only',
+    !!read && read.hiddenTotal === 3 && read.hidden.ads === 2 && read.hidden.reels === 0 && !('xAds' in read.hidden) && !('made' in read.hidden), JSON.stringify(read && read.hidden));
+  const odd = view.readState(say({ ...honest, hiddenTotal: '<b>7</b>', filters: { ads: { enabled: true, hidden: -4 }, reels: 'x' }, limit: { state: 'nonsense', usedSeconds: 'a' } }), 'instagram');
+  check(S, 'anything that is not a plain count reads as zero', !!odd && odd.hiddenTotal === 0 && odd.hidden.ads === 0 && odd.limit.state === 'off', JSON.stringify(odd && [odd.hiddenTotal, odd.hidden.ads, odd.limit]));
+  check(S, 'an answer for another site, from an engine not running, or not an answer at all is dropped',
+    view.readState(say(honest), 'x') === null && view.readState(say({ ...honest, engine: 'idle' }), 'instagram') === null
+    && view.readState('{"rr":1,"kind":"record"}', 'instagram') === null && view.readState('not json', 'instagram') === null && view.readState(say(null), 'instagram') === null
+    && view.readState('{"qf":1,"kind":"state","state":' + ' '.repeat(200001) + '{}}', 'instagram') === null, '');
+  check(S, 'the collector\'s records are not taken for an answer', view.isStateMessage(say(honest)) && !view.isStateMessage('{"rr":1,"kind":"record","record":{"qf":1}}') && !view.isStateMessage(''), '');
+  // What can be shared from a page's answer is trimmed: a page can post anything.
+  const stuffed = view.readState(say({ ...honest, path: 'p'.repeat(5000), extra: { deep: { deeper: { deepest: { more: { most: { gone: 1 } } } } } }, fn: undefined, list: Array.from({ length: 5000 }, (_, i) => i) }), 'instagram');
+  const sharedText = stuffed ? view.diagnosticsText('1.0.0', stuffed) : '';
+  check(S, 'a shared snapshot is cut to short texts and a bounded size', !!stuffed && stuffed.raw.path.length <= 201 && sharedText.length < 30000 && stuffed.raw.site === 'instagram' && stuffed.raw.hiddenTotal === 3, String(sharedText.length));
+  // Where a link has led the WebView.
+  const away = { 'https://www.youtube.com/watch?v=1': 'www.youtube.com', 'http://news.example': 'news.example', 'https://x.com.evil.example/home': 'x.com.evil.example', 'https://user@EVIL.example:8443/x': 'evil.example',
+    'https://www.instagram.com/p/abc/': null, 'https://x.com/home': null, 'https://help.instagram.com/': null, 'https://l.instagram.com/?u=1': null, 'https://mobile.twitter.com/a': null, 'about:blank': null, '': null };
+  for (const [url, host] of Object.entries(away)) check(S, `off-site host of ${url || '(empty)'}`, mobile.offSiteHost(url) === host, String(mobile.offSiteHost(url)));
+  const counting = view.statusCard('instagram', true, read);
+  const reached = view.statusCard('instagram', true, view.readState(say({ ...honest, limit: { state: 'reached', usedSeconds: 1900, allowedSeconds: 1800 } }), 'instagram'));
+  check(S, 'the card shows the count and today\'s minutes', counting.tone === 'live' && counting.number === '3' && counting.sub === '10 of 30 minutes used today' && Math.abs(counting.share - 1 / 3) < 0.001, JSON.stringify(counting));
+  check(S, 'the card warns when today\'s minutes are used up', reached.tone === 'warn' && /used up/.test(reached.sub) && reached.share === 1, JSON.stringify(reached));
+  const one = view.statusCard('instagram', true, view.readState(say({ ...honest, hiddenTotal: 1, limit: { state: 'off' } }), 'instagram'));
+  check(S, 'one thing hidden reads as one thing', one.number === '1' && one.main === 'thing hidden on this page' && one.sub === null && one.share === null, JSON.stringify(one));
+  const unopened = view.statusCard('x', false, null);
+  const silent = view.statusCard('x', true, null);
+  check(S, 'a site that isn\'t loaded, or hasn\'t answered, shows no count', unopened.tone === 'idle' && unopened.number === null && /Open X/.test(unopened.sub) && silent.number === null && silent.sub !== unopened.sub
+    && view.statusCard('x', true, read).number === null, JSON.stringify([unopened, silent]));
 
   // The app's light and dark colours: every text can be read on its background.
   check(S, 'the app follows the phone: dark when it says dark, light otherwise',

@@ -1,5 +1,5 @@
 import React, { useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { Reporter } from '../utils/report/reporter';
 import { pairMessage, syncLine } from '../utils/report/text';
 import { useStyles } from '../theme';
@@ -37,6 +37,19 @@ export default function ReportSettings({ reporter }: Props) {
     setBusy(true);
     await reporter.sync(true);
     setBusy(false);
+  };
+
+  // Disconnect can't be undone from here: the pairing code is used up, and
+  // anything waiting to be sent is deleted. So it asks first.
+  const disconnect = () => {
+    Alert.alert(
+      'Disconnect this phone?',
+      'This removes the pairing and deletes anything still waiting to be sent. What your server already has stays there. To report again you will need a new pairing code.',
+      [
+        { text: 'Keep paired', style: 'cancel' },
+        { text: 'Disconnect', style: 'destructive', onPress: () => void reporter.disconnect() },
+      ],
+    );
   };
 
   const needsPairing = state.status === 'unpaired' || state.status === 'repair';
@@ -92,7 +105,7 @@ export default function ReportSettings({ reporter }: Props) {
               autoCorrect={false}
               accessibilityLabel="Pairing code"
             />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
+            {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
             <TouchableOpacity
               style={[styles.button, styles.primary, busy && styles.disabled]}
               onPress={pair}
@@ -119,7 +132,7 @@ export default function ReportSettings({ reporter }: Props) {
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.button, styles.secondary]}
-                onPress={() => void reporter.disconnect()}
+                onPress={disconnect}
                 accessibilityRole="button">
                 <Text style={styles.dangerText}>Disconnect</Text>
               </TouchableOpacity>

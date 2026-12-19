@@ -118,6 +118,9 @@ export const FILTERS: FilterDefinition[];
 
 export const SITES: SiteDefinition[];
 
+/** The sections a settings screen shows a site's filters under, in order. */
+export const GROUPS: Array<{ id: 'hide' | 'feed' | 'time'; label: string }>;
+
 /** The site a hostname belongs to, or null if Quiet Feed doesn't run there. */
 export function siteForHost(hostname: string): SiteDefinition | null;
 

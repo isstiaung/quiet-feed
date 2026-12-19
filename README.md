@@ -65,6 +65,12 @@ tab, and how much of today's time is used. "Turn all off" and "Back to
 defaults" change only the site that is showing. If a tab was open before the
 extension was installed or updated, the popup says to reload it.
 
+The app's Settings screen (the gear at the top right) works the same way: it
+opens on the site you were looking at, with the same sections, the count of
+things hidden on the open page, and today's time. "Share diagnostics" hands
+what Quiet Feed is doing on that page to whichever app you pick, for
+reporting a problem.
+
 Blocked pages are stopped by URL, so they keep working when a site changes
 its page layout. Everything else hides page elements, which can break when a
 site ships new markup. See [Limitations](#limitations).
