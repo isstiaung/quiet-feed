@@ -21,7 +21,7 @@ import {
   buildUpdateScript,
 } from '../utils/filterBridge';
 import { EnabledMap, SITES, SettingsMap, blockedMessageFor, isSiteUrl, offSiteHost, startUrl } from '../utils/filters';
-import { PageState, isStateMessage, readState } from '../utils/settingsView';
+import { PageState, isStateMessage, readSaveNote, readState, withSaveNote } from '../utils/settingsView';
 import {
   buildCollectorFlushScript,
   buildCollectorFocusScript,
@@ -228,6 +228,7 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
   }, [onScreen]);
 
   // Reporting switched on, off or given new settings reaches the open page.
+  const saveNote = useRef<string | null>(null);
   const lastCollector = useRef(collector);
   useEffect(() => {
     if (lastCollector.current === collector) return;
@@ -235,6 +236,7 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
     lastCollector.current = collector;
     const webView = webViewRef.current;
     if (!webView) return;
+    if (!collector) saveNote.current = null;
     if (!collector) webView.injectJavaScript(buildCollectorStopScript());
     else if (!before) webView.injectJavaScript(buildCollectorScript(collector, isOnScreen.current));
     else webView.injectJavaScript(buildCollectorUpdateScript(collector));
@@ -254,8 +256,16 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
     (event: WebViewMessageEvent) => {
       const { data, url } = event.nativeEvent;
       if (isStateMessage(data)) {
-        const state = isSiteUrl(url) ? readState(data, siteId) : null;
-        if (state) onPageState(siteId, state);
+        if (!isSiteUrl(url)) return;
+        // How the last Save went with Rot Report is kept here, in the app,
+        // and added to diagnostics; the page keeps no note of it.
+        const note = readSaveNote(data);
+        if (note) {
+          saveNote.current = note;
+          return;
+        }
+        const state = readState(data, siteId);
+        if (state) onPageState(siteId, withSaveNote(state, saveNote.current));
         return;
       }
       const kept = reporter.accept(data, url);

@@ -50,7 +50,7 @@ async function suiteDesktop(browser, tag) {
   let from = await redirectedFrom(page);
   check(S, 'Following redirect marks the page it came from', from.attr === '/' && from.snap === '/', JSON.stringify(from));
 
-  for (const sel of ['#post-sponsored', '#post-spanish-ad', '#post-suggested', '#post-reel', '#carousel',
+  for (const sel of ['#post-sponsored', '#post-spanish-ad', '#post-short-ad', '#post-suggested', '#post-reel', '#carousel',
     '#cutoff-heading', '#post-after-cutoff-1', '#post-after-cutoff-2', '#side-sugg', '#likes',
     '#stories [role="list"]', '#ring', '#nav-reels', '#nav-explore', '#threads-link', '#dm-badge', '#notif-dot']) {
     await expectHidden(S, page, sel, true);
@@ -69,12 +69,16 @@ async function suiteDesktop(browser, tag) {
   check(S, 'inspect names the states', snap.version === 1 && snap.site === 'instagram' && snap.engine === 'running' &&
     snap.page === 'allowed' && snap.layout === 'wide' && snap.limit.state === 'counting' &&
     snap.redirects.following === 'on', JSON.stringify(snap));
-  check(S, 'inspect counts per filter', snap.filters.ads.enabled && snap.filters.ads.hidden === 2 &&
+  check(S, 'inspect counts per filter', snap.filters.ads.enabled && snap.filters.ads.hidden === 3 &&
     snap.filters.reels.hidden >= 1 && snap.hiddenTotal >= snap.filters.ads.hidden, JSON.stringify(snap.filters));
   check(S, 'inspect total matches the filters', snap.hiddenTotal ===
     Object.values(snap.filters).reduce((sum, f) => sum + f.hidden, 0), JSON.stringify(snap));
   const owner = sel => page.evaluate(q => document.querySelector(q).getAttribute('data-ind-hidden'), sel);
   check(S, 'hidden ad names its filter', (await owner('#post-sponsored')) === 'ads', await owner('#post-sponsored'));
+  // The phone layout's label is the two letters "Ad". A post that only has
+  // a comment saying the same, and a page of its own, is not an ad.
+  check(S, 'a post labelled "Ad" with no page of its own is hidden as an ad', (await owner('#post-short-ad')) === 'ads', await owner('#post-short-ad'));
+  await expectHidden(S, page, '#post-comment-ad', false);
   check(S, 'hidden suggestion names its filter', (await owner('#post-suggested')) === 'suggestedPosts', await owner('#post-suggested'));
   check(S, 'post after cutoff names its filter', (await owner('#post-after-cutoff-1')) === 'suggestedPosts', await owner('#post-after-cutoff-1'));
 
@@ -577,14 +581,24 @@ async function suitePaged(browser, tag) {
   await page.waitForTimeout(3200);
   const late = await state(0);
   check(S, 'a host that doesn\'t answer in three seconds counts as no', late.mark === 'save' && late.offered.length === 1 && late.presses === 1 && Math.abs(late.nextTop) < 3 && late.last.host === 'timeout', JSON.stringify(late));
-  // The third post has no link: it can't be offered, so it goes to the site.
-  await page.evaluate(() => { window.__answer = () => Promise.resolve(true); });
+  // The third post has no link. It is still offered, with no address or
+  // id, so a host that is keeping saves can say it didn't take it.
+  await page.evaluate(() => { window.__answer = () => Promise.resolve('declined'); });
   await fresh(layout.ids[2]);
   await page.waitForTimeout(400);
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(500);
   const bare = await state(2);
-  check(S, 'a post with no address is not offered to the host', bare.offered.length === 0 && bare.mark === null && bare.last.host === 'no-address' && bare.last.site === 'no-control', JSON.stringify(bare));
+  check(S, 'a post with no address is offered without one, and a host that declines it is named in the message',
+    bare.offered.length === 1 && bare.offered[0].id === null && bare.offered[0].url === null && bare.mark === null && bare.last.host === 'no-address' && bare.last.site === 'no-control'
+    && /Couldn't save this post to Rot Report/.test(await toast(page) || ''), JSON.stringify(bare) + ' ' + await toast(page));
+  // The message sits above the Skip and Save buttons, not over them.
+  const stack = await page.evaluate(() => {
+    const t = document.querySelector('[data-ind-ui="toast"]').getBoundingClientRect();
+    const b = document.querySelector('[data-ind-ui="save"]').getBoundingClientRect();
+    return { toastBottom: Math.round(t.bottom), buttonTop: Math.round(b.top) };
+  });
+  check(S, 'the message does not cover the Save button', stack.toastBottom <= stack.buttonTop, JSON.stringify(stack));
   await page.evaluate(() => window.__INSTA_INJECTOR.setSaver(null));
   check(S, 'without a host, saves go to the site again', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'site', '');
   await page.evaluate(ids => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById(ids[1]).scrollIntoView({ block: 'start' }); }, layout.ids);

@@ -157,7 +157,7 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
       const pill = el.closest('.filter-row').querySelector('.filter-count');
       return pill.hidden ? '' : pill.textContent;
     });
-    check('popup shows a count beside Ads', adsCount === '2 hidden', adsCount);
+    check('popup shows a count beside Ads', adsCount === '3 hidden', adsCount);
     const xCount = await status.$eval('input[aria-label="Hide Trends"]', el => el.closest('.filter-row').querySelector('.filter-count').hidden);
     check('popup shows no counts for the other site', xCount === true, 'count visible');
     const steady = await status.evaluate(async () => {

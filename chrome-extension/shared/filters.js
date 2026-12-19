@@ -262,6 +262,8 @@
       js: {
         textMatchers: [
           { text: SPONSORED, exact: true, context: 'article', action: 'hideClosestArticle' },
+          // The phone layout labels an ad with just "Ad".
+          { text: 'Ad', exact: true, context: 'article', action: 'hideAdPost' },
         ],
       },
     },
@@ -540,6 +542,14 @@
       },
       hideNotesRow(el, rule, api) {
         api.hide(notesRow(el, api));
+      },
+      // The short label "Ad" under an advertiser's name (the phone layout).
+      // A comment or caption could be the same two letters, so the post is
+      // hidden only if it also has no page of its own: an ad links to the
+      // advertiser, never to /p/ or /reel/ (seen in the app, December 2026).
+      hideAdPost(el, rule, api) {
+        const post = el.closest('article');
+        if (post && !post.querySelector('a[href*="/p/"], a[href*="/reel/"]')) api.hide(post);
       },
     },
   });

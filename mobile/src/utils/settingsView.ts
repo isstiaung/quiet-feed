@@ -157,7 +157,31 @@ export function readState(data: string, siteId: string): PageState | null {
   };
 }
 
-/** True for any message a page sent in answer to the state script. */
+/**
+ * How a page says its last Save went with Rot Report: one short word such
+ * as `kept` or `page-excluded`. Null for anything else a page might post.
+ */
+export function readSaveNote(data: string): string | null {
+  if (typeof data !== 'string' || data.length > 200) return null;
+  let message: unknown;
+  try {
+    message = JSON.parse(data);
+  } catch (e) {
+    return null;
+  }
+  if (!message || typeof message !== 'object') return null;
+  const { qf, kind, how } = message as { qf?: unknown; kind?: unknown; how?: unknown };
+  return qf === 1 && kind === 'save' && typeof how === 'string' && /^[a-z][a-z-]{0,39}$/.test(how) ? how : null;
+}
+
+/** A page's answer with the last save note the app heard from that page added to what it says of reporting. */
+export function withSaveNote(state: PageState, note: string | null): PageState {
+  if (!note) return state;
+  const report = state.report && typeof state.report === 'object' && !Array.isArray(state.report) ? state.report as Record<string, unknown> : {};
+  return { ...state, report: { ...report, lastSave: note } };
+}
+
+/** True for any message a page sent in answer to the state script, or to tell how a save went. */
 export function isStateMessage(data: string): boolean {
   return typeof data === 'string' && data.length <= MAX_STATE_CHARS && /^\s*\{\s*"qf"\s*:\s*1\s*,/.test(data);
 }
