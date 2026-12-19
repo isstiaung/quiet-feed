@@ -38,6 +38,8 @@
   // Rot Report is recording but couldn't take it. Nothing about a save is
   // written on the page.
   const keepPost = (post) => new Promise((resolve) => {
+    // A post with no address can't be handed over.
+    if (!post || !post.id || !post.url) return resolve(false);
     try {
       chrome.runtime.sendMessage(
         { type: 'quiet-feed:save', id: post.id, url: post.url, at: Date.now() },

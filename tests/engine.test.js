@@ -212,6 +212,16 @@ function unitChecks() {
     && view.readState('{"rr":1,"kind":"record"}', 'instagram') === null && view.readState('not json', 'instagram') === null && view.readState(say(null), 'instagram') === null
     && view.readState('{"qf":1,"kind":"state","state":' + ' '.repeat(200001) + '{}}', 'instagram') === null, '');
   check(S, 'the collector\'s records are not taken for an answer', view.isStateMessage(say(honest)) && !view.isStateMessage('{"rr":1,"kind":"record","record":{"qf":1}}') && !view.isStateMessage(''), '');
+  // How a save went with Rot Report reaches the app as one word, and is
+  // added to what diagnostics say of reporting.
+  const note = how => JSON.stringify({ qf: 1, kind: 'save', how });
+  check(S, 'a page\'s word on how a save went is read only if it is one short plain word',
+    view.readSaveNote(note('kept')) === 'kept' && view.readSaveNote(note('page-excluded')) === 'page-excluded' && view.readSaveNote(note('<b>x</b>')) === null
+    && view.readSaveNote(note('a'.repeat(60))) === null && view.readSaveNote(note(7)) === null && view.readSaveNote(say(honest)) === null && view.readSaveNote('nope') === null
+    && view.isStateMessage(note('kept')) && view.readState(note('kept'), 'instagram') === null, '');
+  const notedState = view.withSaveNote(read, 'kept');
+  check(S, 'the word is added to the diagnostics, and nothing is added without one',
+    notedState.report.lastSave === 'kept' && view.withSaveNote(read, null) === read && JSON.parse(view.diagnosticsText('1', notedState)).report.lastSave === 'kept' && notedState.hiddenTotal === read.hiddenTotal, JSON.stringify(notedState.report));
   // What can be shared from a page's answer is trimmed: a page can post anything.
   const stuffed = view.readState(say({ ...honest, path: 'p'.repeat(5000), extra: { deep: { deeper: { deepest: { more: { most: { gone: 1 } } } } } }, fn: undefined, list: Array.from({ length: 5000 }, (_, i) => i) }), 'instagram');
   const sharedText = stuffed ? view.diagnosticsText('1.0.0', stuffed) : '';

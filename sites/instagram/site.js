@@ -94,6 +94,8 @@
       js: {
         textMatchers: [
           { text: SPONSORED, exact: true, context: 'article', action: 'hideClosestArticle' },
+          // The phone layout labels an ad with just "Ad".
+          { text: 'Ad', exact: true, context: 'article', action: 'hideAdPost' },
         ],
       },
     },

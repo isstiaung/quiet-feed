@@ -6,13 +6,19 @@ like counts, app promos, notification badges, autoplay and the daily limit.
 
 - **Last checked on the live site:** 2026-10-25, in the browser extension
   ("works well"). Engine changes since then were tested on the mock page only.
-- **One at a Time** (off by default) has never run on the live site. It
-  assumes a feed post is `main article` and that the page itself scrolls.
-  Save assumes the bookmark under a post is an `svg` labelled "Save", which
-  becomes "Remove" once saved.
-- **Not checked live:** anything behind a login in the Android app.
+- **One at a Time** (off by default): seen working in the browser extension
+  and in the Android app in December 2026 (Skip, and Save both to the site's
+  bookmark and to Rot Report). It assumes a feed post is `main article` and
+  that the page itself scrolls. Save assumes the bookmark under a post is an
+  `svg` labelled "Save", which becomes "Remove" once saved.
+- **Ads on the phone layout** are labelled "Ad", not "Sponsored" (seen in
+  the Android app, 2026-12-20). The rule for that label is a guess from the
+  outside: the page's markup could not be read there, only the label and
+  the fact that such a post gave Save no `/p/` or `/reel/` link. Not yet
+  confirmed to hide them on a phone.
 - **Hooks:** `hideSuggestionBlock` finds the block around a "Suggested for
-  you" heading; `hideNotesRow` finds the row of Notes bubbles above the chats.
+  you" heading; `hideNotesRow` finds the row of Notes bubbles above the chats; `hideAdPost`
+  hides a post labelled "Ad" that has no page of its own.
 - **Following feed:** `preferredFeed` in `site.js` says where it lives.
 - **Tests:** `site.test.js`, against `fixtures/mock.html`, in Chromium and
   WebKit.

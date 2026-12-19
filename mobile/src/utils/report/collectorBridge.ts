@@ -26,7 +26,8 @@ function saverCall(): string {
   // the save is turned down it is asked to look at the page again and the
   // save is offered once more. A collector that still can't take the post
   // answers 'declined', so the engine tells you where the save went instead.
-  // How it went is kept for diagnostics as one word (never the post).
+  // How it went is told to the app for diagnostics as one word (never the
+  // post), and nothing about it is left on the page.
   return `try {
     var inj = window.__INSTA_INJECTOR;
     var rr = window.${HANDLE};
@@ -42,7 +43,9 @@ function saverCall(): string {
       var at = Date.now();
       var offer = function () {
         var own = known();
-        return { own: own, kept: c.recordSave({ item_id: own || post.id, url: post.url, at: at }) === true };
+        var id = own || post.id;
+        // A post with no id either way (an ad has no page of its own) can't be kept.
+        return { own: own, kept: !!id && c.recordSave({ item_id: id, url: post.url || '', at: at }) === true };
       };
       var note = 'kept';
       var tried = offer();
@@ -64,7 +67,8 @@ function saverCall(): string {
       } else if (tried.own && tried.own !== post.id) {
         note += '-under-collector-id';
       }
-      try { window.${HANDLE}_SAVE = note; } catch (e) {}
+      // Told to the app, not left on the page where the site could read it.
+      try { window.ReactNativeWebView.postMessage(JSON.stringify({ qf: 1, kind: 'save', how: note })); } catch (e) {}
       return Promise.resolve(tried.kept ? true : 'declined');
     } : null);
   } catch (e) {}`;
@@ -85,8 +89,7 @@ export function collectorSummaryExpr(): string {
       return {
         running: true, site: d.adapter, surface: d.surface, layout: d.layout, pageType: d.page_type,
         excluded: d.excluded, reason: d.reason, visit: !!d.visit, postsSeen: (d.items || []).length,
-        refusedDefinitions: (d.rejected_definitions || []).length,
-        lastSave: typeof window.${HANDLE}_SAVE === 'string' ? window.${HANDLE}_SAVE : null
+        refusedDefinitions: (d.rejected_definitions || []).length
       };
     } catch (e) { return { running: 'error' }; }
   })()`;
@@ -216,5 +219,5 @@ export function buildCollectorUpdateScript(config: CollectorConfig): string {
 
 /** Stops collecting on a page that is already open. */
 export function buildCollectorStopScript(): string {
-  return `try { var c = window.${HANDLE}; if (c) { c.stop(); delete window.${HANDLE}; } delete window.${HANDLE}_SAVE; } catch (e) {} ${saverCall()} true;`;
+  return `try { var c = window.${HANDLE}; if (c) { c.stop(); delete window.${HANDLE}; } } catch (e) {} ${saverCall()} true;`;
 }

@@ -494,16 +494,20 @@
     actOnItem('save', item => {
       reached = true;
       const paged = plan.paged;
-      const ref = saver ? itemRef(item) : null;
-      if (!ref) {
+      if (!saver) {
         const site = pressSiteSave(item, paged);
-        lastSave = { host: saver ? 'no-address' : 'none', site: site };
+        lastSave = { host: 'none', site: site };
         if (site === 'no-control') showToast('Couldn\'t find Save on this post');
         return site !== 'no-control';
       }
+      // A post with no address of its own (an ad, say) is still offered,
+      // with only its element, so a host that is keeping saves can say it
+      // didn't take this one and you are told where the save went.
+      const ref = itemRef(item) || { url: null, id: null };
+      const bare = !ref.id;
       if (saving) return false;
       saving = item;
-      lastSave = { host: 'asked', site: 'not-tried' };
+      lastSave = { host: bare ? 'asked-no-address' : 'asked', site: 'not-tried' };
       let timer = null;
       const done = answer => {
         if (saving !== item) return;
@@ -514,7 +518,7 @@
           showToast('Saved to Rot Report');
         } else {
           const site = item.isConnected ? pressSiteSave(item, paged) : 'post-gone';
-          lastSave = { host: answer, site: site };
+          lastSave = { host: bare ? 'no-address' : answer, site: site };
           if (site === 'post-gone') return showToast('Couldn\'t save this post');
           if (site === 'no-control') {
             return showToast(answer === 'declined' ? 'Couldn\'t save this post to Rot Report' : 'Couldn\'t find Save on this post');
@@ -1211,6 +1215,9 @@
         document.documentElement.appendChild(toastEl);
       }
       // Said in Quiet Feed's name, so it isn't taken for the site's own message.
+      // Above the Skip and Save buttons when they are showing, never over them.
+      const buttonsTop = skipEl && skipEl.isConnected ? skipEl.getBoundingClientRect().top : 0;
+      toastEl.style.bottom = buttonsTop > 0 ? Math.round(root.innerHeight - buttonsTop + 12) + 'px' : '88px';
       toastEl.textContent = 'Quiet Feed: ' + message;
       toastEl.style.opacity = '1';
       clearTimeout(toastTimer);
