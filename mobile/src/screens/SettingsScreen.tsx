@@ -15,9 +15,13 @@ import {
   SITES,
   SettingsMap,
   filtersForSite,
+  getDefaults,
+  getSettingDefaults,
 } from '../utils/filters';
 import type { Reporter } from '../utils/report/reporter';
 import ReportSettings from './ReportSettings';
+import { useStyles } from '../theme';
+import type { Theme } from '../utils/theme';
 
 const SECTIONS = SITES.map(site => ({ title: site.label, data: filtersForSite(site.id) }));
 
@@ -43,15 +47,24 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
     [settings, onChangeSettings],
   );
 
-  const allEnabled = FILTERS.every(f => enabledMap[f.id]);
+  const [styles, t] = useStyles(makeStyles);
 
-  const toggleAll = useCallback(() => {
+  const allOff = FILTERS.every(f => !enabledMap[f.id]);
+  const defaults = getDefaults();
+  const settingDefaults = getSettingDefaults();
+  const atDefaults = FILTERS.every(f => !!enabledMap[f.id] === !!defaults[f.id]) &&
+    Object.keys(settingDefaults).every(key => settings[key] === settingDefaults[key]);
+
+  const turnAllOff = useCallback(() => {
     const updated: EnabledMap = {};
-    for (const f of FILTERS) {
-      updated[f.id] = !allEnabled;
-    }
+    for (const f of FILTERS) updated[f.id] = false;
     onChangeEnabled(updated);
-  }, [allEnabled, onChangeEnabled]);
+  }, [onChangeEnabled]);
+
+  const backToDefaults = useCallback(() => {
+    onChangeEnabled(getDefaults());
+    onChangeSettings(getSettingDefaults());
+  }, [onChangeEnabled, onChangeSettings]);
 
   const renderItem = ({ item }: { item: FilterRule }) => {
     const on = !!enabledMap[item.id];
@@ -66,8 +79,8 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
           <Switch
             value={on}
             onValueChange={() => toggleFilter(item.id)}
-            trackColor={{ false: '#dbdbdb', true: '#0F766E' }}
-            thumbColor="#ffffff"
+            trackColor={{ false: t.trackOff, true: t.accent }}
+            thumbColor={t.thumb}
             accessibilityLabel={item.label}
           />
         </View>
@@ -98,7 +111,7 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
+        <TouchableOpacity onPress={onBack} style={styles.backBtn} accessibilityRole="button" accessibilityLabel="Back">
           <Text style={styles.backText}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Filter Settings</Text>
@@ -116,11 +129,24 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
         keyboardShouldPersistTaps="handled"
         ListFooterComponent={
           <View>
-            <TouchableOpacity style={styles.toggleAllBtn} onPress={toggleAll}>
-              <Text style={styles.toggleAllText}>
-                {allEnabled ? 'Disable All' : 'Enable All'}
-              </Text>
-            </TouchableOpacity>
+            <View style={styles.actions}>
+              <TouchableOpacity
+                style={[styles.toggleAllBtn, atDefaults && styles.disabled]}
+                onPress={backToDefaults}
+                disabled={atDefaults}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: atDefaults }}>
+                <Text style={styles.toggleAllText}>Back to defaults</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.toggleAllBtn, allOff && styles.disabled]}
+                onPress={turnAllOff}
+                disabled={allOff}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: allOff }}>
+                <Text style={styles.toggleAllText}>Turn all off</Text>
+              </TouchableOpacity>
+            </View>
             <Text style={styles.footnote}>Changes apply when you go back. Your place is kept.</Text>
             <ReportSettings reporter={reporter} />
           </View>
@@ -130,10 +156,10 @@ export default function SettingsScreen({ enabledMap, settings, onChangeEnabled, 
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (t: Theme) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fafafa',
+    backgroundColor: t.bg,
   },
   header: {
     flexDirection: 'row',
@@ -142,21 +168,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#dbdbdb',
-    backgroundColor: '#ffffff',
+    borderBottomColor: t.line,
+    backgroundColor: t.surface,
   },
   backBtn: {
-    width: 60,
+    minWidth: 72,
+    minHeight: 48,
+    justifyContent: 'center',
   },
   backText: {
     fontSize: 16,
-    color: '#0F766E',
+    color: t.accentText,
     fontWeight: '500',
   },
   headerTitle: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#262626',
+    color: t.text,
   },
   sectionHeader: {
     paddingHorizontal: 16,
@@ -166,14 +194,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.6,
     textTransform: 'uppercase',
-    color: '#0F766E',
+    color: t.accentText,
   },
   row: {
     paddingHorizontal: 16,
     paddingVertical: 14,
-    backgroundColor: '#ffffff',
+    backgroundColor: t.surface,
     borderBottomWidth: 1,
-    borderBottomColor: '#efefef',
+    borderBottomColor: t.lineSoft,
   },
   rowMain: {
     flexDirection: 'row',
@@ -187,19 +215,19 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 15,
     fontWeight: '500',
-    color: '#262626',
+    color: t.text,
   },
   desc: {
-    fontSize: 12,
-    color: '#8e8e8e',
+    fontSize: 13,
+    color: t.muted,
     marginTop: 2,
   },
   setting: {
     marginTop: 10,
   },
   settingLabel: {
-    fontSize: 12,
-    color: '#737373',
+    fontSize: 13,
+    color: t.muted,
     marginBottom: 6,
   },
   chips: {
@@ -208,45 +236,57 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    minWidth: 44,
+    minWidth: 48,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#dbdbdb',
-    backgroundColor: '#ffffff',
+    borderColor: t.line,
+    backgroundColor: t.surface,
     alignItems: 'center',
   },
   chipActive: {
-    borderColor: '#0F766E',
-    backgroundColor: '#0F766E',
+    borderColor: t.accent,
+    backgroundColor: t.accent,
   },
   chipText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#262626',
+    color: t.text,
   },
   chipTextActive: {
-    color: '#ffffff',
+    color: t.onAccent,
   },
   toggleAllBtn: {
-    margin: 16,
-    marginBottom: 8,
-    padding: 12,
+    flex: 1,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#dbdbdb',
-    backgroundColor: '#ffffff',
+    borderColor: t.line,
+    backgroundColor: t.surface,
     alignItems: 'center',
   },
   toggleAllText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#262626',
+    color: t.text,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 8,
+    margin: 16,
+    marginBottom: 8,
+  },
+  disabled: {
+    opacity: 0.5,
   },
   footnote: {
-    fontSize: 12,
-    color: '#8e8e8e',
+    fontSize: 13,
+    color: t.muted,
     textAlign: 'center',
     marginBottom: 24,
   },

@@ -11,8 +11,10 @@ const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSaf
 
 const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript } = require('./.compiled/utils/filterBridge.js');
 const mobile = require('./.compiled/utils/filters.js');
+const theme = require('./.compiled/utils/theme.js');
 
-const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
+// The daily limit is off to start; these suites switch it on to test it.
+const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, { dailyLimit: true, xDailyLimit: true }, {});';
 const redirectedFrom = page => page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-ind-redirected-from'), snap: window.__INSTA_INJECTOR.inspect().redirectedFrom }));
 const report = createReporter();
 const check = report.check;
@@ -68,9 +70,9 @@ async function suiteMobileBridge(browser, tag) {
 
   // Changed choices reach the open page without reloading it
   await page.evaluate(() => { window.__samePage = true; });
-  await page.evaluate(buildUpdateScript(mobile.getDefaults(), mobile.getSettingDefaults()));
+  await page.evaluate(buildUpdateScript({ ...mobile.getDefaults(), dailyLimit: true }, mobile.getSettingDefaults()));
   await expectHidden(S, page, '#post-sponsored', true);
-  await page.evaluate(buildUpdateScript({ ...mobile.getDefaults(), ads: false }, mobile.getSettingDefaults()));
+  await page.evaluate(buildUpdateScript({ ...mobile.getDefaults(), dailyLimit: true, ads: false }, mobile.getSettingDefaults()));
   await expectHidden(S, page, '#post-sponsored', false);
   check(S, 'live update keeps the page', await page.evaluate(() => window.__samePage === true), 'page reloaded');
 
@@ -143,13 +145,25 @@ function unitChecks() {
     'suggestedAccounts', 'threadsPromos', 'notificationBadges'];
   const v1User = Object.fromEntries(OLD.map(k => [k, k !== 'reels']));
   const merged = mobile.withDefaults(v1User);
-  check(S, 'saved choices kept, new filters get defaults', merged.reels === false && merged.dailyLimit === true, JSON.stringify(merged));
+  check(S, 'saved choices kept, new filters get defaults', merged.reels === false && merged.autoplay === true && merged.dailyLimit === false, JSON.stringify(merged));
   const allOff = mobile.withDefaults(Object.fromEntries(OLD.map(k => [k, false])));
   check(S, 'everything-off user keeps new filters off', !allOff.dailyLimit && !allOff.followingFeed && !allOff.autoplay, JSON.stringify(allOff));
   const partial = mobile.withDefaults({ ads: false, suggestedPosts: false });
   check(S, 'partial update keeps other defaults', partial.reels === true && partial.ads === false, JSON.stringify(partial));
   const settings = mobile.withSettingDefaults({ dailyLimitMinutes: 'x' });
   check(S, 'bad setting falls back to default', settings.dailyLimitMinutes === 30, JSON.stringify(settings));
+  const defaults = mobile.getDefaults();
+  check(S, 'the daily limit and One at a Time start off, everything else on',
+    Object.keys(defaults).filter(id => !defaults[id]).sort().join(',') === 'dailyLimit,pagedFeed,xDailyLimit,xPagedFeed', JSON.stringify(defaults));
+
+  // The app's light and dark colours: every text can be read on its background.
+  check(S, 'the app follows the phone: dark when it says dark, light otherwise',
+    theme.themeFor('dark').scheme === 'dark' && theme.themeFor('light').scheme === 'light' && theme.themeFor(null).scheme === 'light', '');
+  for (const scheme of ['light', 'dark']) {
+    const weak = theme.textPairs(theme.themeFor(scheme)).map(([name, fg, bg]) => [name, theme.contrast(fg, bg)]).filter(([, c]) => c < 4.5);
+    check(S, `every text colour in the ${scheme} theme has enough contrast`, weak.length === 0, weak.map(([n, c]) => `${n} ${c.toFixed(2)}`).join(', '));
+  }
+  check(S, 'contrast is measured the standard way', Math.abs(theme.contrast('#000000', '#ffffff') - 21) < 0.01 && Math.abs(theme.contrast('#777777', '#ffffff') - 4.48) < 0.02, String(theme.contrast('#777777', '#ffffff')));
 }
 
 (async () => {

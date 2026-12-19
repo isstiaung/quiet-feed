@@ -62,8 +62,8 @@
     {
       id: 'reels',
       kind: 'reel',
-      label: 'Reels',
-      description: 'Block Reels pages and hide reels in the feed and on profiles',
+      label: 'Hide Reels',
+      description: 'Reels pages, and reels in the feed and on profiles',
       defaultEnabled: true,
       blockedMessage: 'Reels are blocked',
       css: [
@@ -88,8 +88,8 @@
     {
       id: 'ads',
       kind: 'ad',
-      label: 'Ads',
-      description: 'Hide sponsored posts',
+      label: 'Hide Ads',
+      description: 'Sponsored posts',
       defaultEnabled: true,
       js: {
         textMatchers: [
@@ -99,8 +99,8 @@
     },
     {
       id: 'explore',
-      label: 'Explore',
-      description: 'Block the Explore grid, hashtag pages and keyword results. Account search still works',
+      label: 'Block Explore',
+      description: 'The Explore grid, hashtag pages and keyword results. Account search still works',
       defaultEnabled: true,
       blockedMessage: 'Explore is blocked',
       css: [
@@ -118,8 +118,8 @@
     {
       id: 'suggestedPosts',
       kind: 'suggested_post',
-      label: 'Suggested Posts',
-      description: 'Hide "Suggested for you" posts mixed into your feed',
+      label: 'Hide Suggested Posts',
+      description: '"Suggested for you" posts mixed into your feed',
       defaultEnabled: true,
       js: {
         textMatchers: [
@@ -133,16 +133,16 @@
     {
       id: 'followingFeed',
       group: 'feed',
-      label: 'Following Feed',
-      description: 'Open the chronological feed of accounts you follow instead of For You',
+      label: 'Open Following Feed',
+      description: 'The chronological feed of accounts you follow, instead of For You',
       defaultEnabled: true,
       features: ['followingFeed'],
     },
     {
       id: 'stories',
       kind: 'story',
-      label: 'Stories',
-      description: 'Hide the stories tray and story rings, and block the story viewer',
+      label: 'Hide Stories',
+      description: 'The stories tray, story rings and the story viewer',
       defaultEnabled: true,
       blockedMessage: 'Stories are blocked',
       css: [
@@ -163,8 +163,8 @@
     },
     {
       id: 'notes',
-      label: 'Notes',
-      description: 'Hide the Notes bubbles at the top of your messages',
+      label: 'Hide Notes',
+      description: 'The Notes bubbles at the top of your messages',
       defaultEnabled: true,
       js: {
         textMatchers: [
@@ -174,8 +174,8 @@
     },
     {
       id: 'shopping',
-      label: 'Shopping',
-      description: 'Hide Shopping tab and shop sections',
+      label: 'Hide Shopping',
+      description: 'The Shopping tab and shop sections',
       defaultEnabled: true,
       css: [
         'a[href="/shop/"]',
@@ -188,8 +188,8 @@
     },
     {
       id: 'likeCounts',
-      label: 'Like Counts',
-      description: 'Hide like, follower, view and comment counts',
+      label: 'Hide Like Counts',
+      description: 'Like, follower, view and comment counts',
       defaultEnabled: true,
       js: {
         textMatchers: [
@@ -216,8 +216,8 @@
     {
       id: 'suggestedAccounts',
       kind: 'suggested_account',
-      label: 'Suggested Accounts',
-      description: 'Hide "Follow" suggestion cards in the feed and sidebar',
+      label: 'Hide Suggested Accounts',
+      description: '"Follow" suggestion cards in the feed and sidebar',
       defaultEnabled: true,
       js: {
         textMatchers: [
@@ -232,8 +232,8 @@
     },
     {
       id: 'threadsPromos',
-      label: 'App Promos',
-      description: 'Hide Threads promotions and "open the app" banners',
+      label: 'Hide App Promos',
+      description: 'Threads promotions and "open the app" banners',
       defaultEnabled: true,
       // Never in messages: a friend can send a Threads link, or the words
       // "Get the app", and that is their message, not a promotion.
@@ -249,8 +249,8 @@
     },
     {
       id: 'notificationBadges',
-      label: 'Notification Badges',
-      description: 'Hide red dots, unread counts and the count in the tab title',
+      label: 'Hide Notification Badges',
+      description: 'Red dots, unread counts and the count in the tab title',
       defaultEnabled: true,
       css: [
         'span[data-bloks-name*="badge"]',
@@ -265,8 +265,8 @@
     {
       id: 'autoplay',
       group: 'feed',
-      label: 'Autoplay',
-      description: 'Stop videos from playing until you tap them',
+      label: 'Stop Autoplay',
+      description: 'Videos stay paused until you tap them',
       defaultEnabled: true,
       features: ['pauseAutoplay'],
     },
@@ -275,7 +275,8 @@
       group: 'time',
       label: 'Daily Time Limit',
       description: 'Show a stop screen once your daily time is up. Messages stay open',
-      defaultEnabled: true,
+      // Off to start: someone who installs a filter has not asked for a timer.
+      defaultEnabled: false,
       features: ['dailyLimit'],
       setting: {
         key: 'dailyLimitMinutes',
@@ -297,6 +298,10 @@
         // The bookmark under a post; its label changes once the post is saved.
         save: 'svg[aria-label="Save"]',
         saved: 'svg[aria-label="Remove"]',
+        // The post's own page: the link around its time, or failing that
+        // any link into the post (likes, comments), trimmed to the post.
+        link: ['a[href*="/p/"]:has(time)', 'a[href*="/reel/"]:has(time)', 'a[href*="/p/"]', 'a[href*="/reel/"]'],
+        linkPath: /^\/(?:[^/]+\/)?(?:p|reel)\/[^/]+\/?/,
       },
     },
 

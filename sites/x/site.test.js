@@ -4,7 +4,8 @@
 const { chromium, webkit } = require('playwright');
 const { X, X_URL, engineSource, serveXFixture, createReporter, gotoSafe, hidden, text, toast } = require('../../tests/helpers');
 
-const BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
+// The daily limit is off to start; these suites switch it on to test it.
+const BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, { dailyLimit: true, xDailyLimit: true }, {});';
 const report = createReporter();
 const check = report.check;
 
@@ -117,7 +118,7 @@ async function suiteX(browser, tag) {
   });
   await gotoSafe(page, `${X}/home`);
   check(S, 'no overlay below the X limit', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
-  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({}, { xDailyLimitMinutes: 15 }));
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xDailyLimit: true }, { xDailyLimitMinutes: 15 }));
   const limitText = await text(page, '[data-ind-ui="limit"]');
   check(S, 'overlay at the X limit says X', limitText && limitText.includes('on X today'), limitText);
   await page.click('text=Open messages');
@@ -180,6 +181,22 @@ async function suitePaged(browser, tag) {
     now: document.getElementById('x-bookmark').getAttribute('data-testid'),
     top: Math.round(document.getElementById('cell-normal-2').getBoundingClientRect().top),
   }));
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-rotreport', 'recording');
+    document.getElementById('cell-normal').removeAttribute('data-ind-action');
+    document.getElementById('cell-normal').scrollIntoView({ block: 'start' });
+  });
+  await page.waitForTimeout(500);
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(600);
+  const keptOld = await page.evaluate(() => ({ url: document.getElementById('cell-normal').getAttribute('data-ind-item-url'), presses: window.__saves || 0 }));
+  check(S, 'the older layout gives the post\'s address too', /^https:\/\/x\.com\/[^/]+\/status\/\d+$/.test(keptOld.url || '') && keptOld.presses === 1, JSON.stringify(keptOld));
+  await page.evaluate(() => {
+    document.documentElement.removeAttribute('data-rotreport');
+    document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
+    document.getElementById('cell-normal-2').scrollIntoView({ block: 'start' });
+  });
+  await page.waitForTimeout(500);
   check(S, 'Save presses the post\'s own bookmark, marks the cell and moves on', saved.mark === 'save' && saved.presses === 1 && saved.now === 'removeBookmark' && Math.abs(saved.top) < 3, JSON.stringify(saved));
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(400);
@@ -254,6 +271,24 @@ async function suitePagedList(browser, tag) {
     label: document.getElementById('x-list-bookmark').getAttribute('aria-pressed'),
   }));
   check(S, 'Save presses the bookmark on a post in the list', saved.mark === 'save' && saved.presses === 1 && saved.label === 'true', JSON.stringify(saved));
+
+  // While Rot Report records the page, the save is kept there.
+  await page.evaluate(() => {
+    document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
+    document.documentElement.setAttribute('data-rotreport', 'recording');
+    document.getElementById('li-2').scrollIntoView({ block: 'start' });
+  });
+  await page.waitForTimeout(500);
+  const pressesBefore = await page.evaluate(() => window.__saves || 0);
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(600);
+  const kept = await page.evaluate(() => ({
+    mark: document.getElementById('li-2').getAttribute('data-ind-action'),
+    url: document.getElementById('li-2').getAttribute('data-ind-item-url'),
+    presses: window.__saves || 0,
+  }));
+  check(S, 'while Rot Report records, Save marks the post with its own address, not the quoted post\'s', kept.mark === 'save' && kept.url === X + '/another/status/2' && kept.presses === pressesBefore, JSON.stringify(kept));
+  await page.evaluate(() => document.documentElement.removeAttribute('data-rotreport'));
 
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
   await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});

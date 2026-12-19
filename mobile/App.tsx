@@ -8,6 +8,7 @@ import { EnabledMap, SettingsMap } from './src/utils/filters';
 import { loadFilters, loadSettings, saveFilters, saveSettings } from './src/utils/storage';
 import { reporter } from './src/report';
 import { matchBackgroundSend } from './src/backgroundSend';
+import { useTheme } from './src/theme';
 
 /** How often waiting records are sent while the app is open. */
 const SYNC_EVERY_MS = 5 * 60_000;
@@ -24,6 +25,7 @@ export interface Config {
  * mounted behind Settings, so going there and back keeps your place.
  */
 export default function App() {
+  const theme = useTheme();
   const [screen, setScreen] = useState<'webview' | 'settings'>('webview');
   // null until the saved choices are read, so nothing renders with defaults
   // that a late read would then replace.
@@ -94,18 +96,19 @@ export default function App() {
   if (!config) {
     return (
       <SafeAreaProvider>
-        <View style={styles.loading}>
-          <ActivityIndicator color="#8e8e8e" />
+        <View style={[styles.loading, { backgroundColor: theme.surface }]}>
+          <ActivityIndicator color={theme.muted} />
         </View>
       </SafeAreaProvider>
     );
   }
 
-  // The app draws edge to edge on a white header, so the clock and status
-  // icons need to be dark, and each screen keeps clear of the system bars.
+  // The app draws edge to edge, so the clock and status icons take the
+  // colour that shows on the header, and each screen keeps clear of the
+  // system bars.
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
       <View style={[styles.fill, screen !== 'webview' && styles.hidden]}>
         <WebViewScreen
           config={config}
@@ -140,6 +143,5 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#ffffff',
   },
 });

@@ -21,43 +21,43 @@ as a zip and the Android app as an APK, or you can build both yourself.
 
 ## What it does
 
-Every filter can be switched on or off. All of them start on, except One at a
-Time.
+Every filter can be switched on or off. All of them start on, except Daily
+Time Limit and One at a Time.
 
 ### Instagram
 
 | Filter | Effect |
 |---|---|
-| Reels | Blocks Reels pages, hides reels in the feed and on profiles. Reels opened from DMs send you back to the chat. |
-| Ads | Hides sponsored posts. The "Sponsored" label is matched in a dozen languages. |
-| Explore | Blocks the Explore grid, hashtag and location pages, and keyword result grids. Account search still works. |
-| Suggested Posts | Hides "Suggested for you" posts in the feed and the endless suggestions after it. |
-| Following Feed | Opens Instagram's chronological feed of accounts you follow instead of For You. |
-| Stories | Hides the stories tray and story rings, and blocks the story viewer. |
-| Notes | Hides the Notes bubbles above your chats. |
-| Shopping | Hides the Shop tab. |
-| Like Counts | Hides like, follower, view and comment counts. |
-| Suggested Accounts | Hides "Suggested for you" account cards. |
-| App Promos | Hides Threads promotions and "open the app" banners. |
-| Notification Badges | Hides red dots, unread counts and the count in the tab title. |
-| Autoplay | Keeps videos paused until you tap them. |
-| Daily Time Limit | Shows a stop screen after your chosen minutes per day. Messages stay open, and you can take 5 more minutes. |
-| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post. Skip moves on; Save presses Instagram's own bookmark on the post, then moves on. |
+| Hide Reels | Blocks Reels pages, hides reels in the feed and on profiles. Reels opened from DMs send you back to the chat. |
+| Hide Ads | Hides sponsored posts. The "Sponsored" label is matched in a dozen languages. |
+| Block Explore | Blocks the Explore grid, hashtag and location pages, and keyword result grids. Account search still works. |
+| Hide Suggested Posts | Hides "Suggested for you" posts in the feed and the endless suggestions after it. |
+| Open Following Feed | Opens Instagram's chronological feed of accounts you follow instead of For You. |
+| Hide Stories | Hides the stories tray and story rings, and blocks the story viewer. |
+| Hide Notes | Hides the Notes bubbles above your chats. |
+| Hide Shopping | Hides the Shop tab. |
+| Hide Like Counts | Hides like, follower, view and comment counts. |
+| Hide Suggested Accounts | Hides "Suggested for you" account cards. |
+| Hide App Promos | Hides Threads promotions and "open the app" banners. |
+| Hide Notification Badges | Hides red dots, unread counts and the count in the tab title. |
+| Stop Autoplay | Keeps videos paused until you tap them. |
+| Daily Time Limit | Off to start. Shows a stop screen after your chosen minutes per day. Messages stay open, and you can take 5 more minutes. |
+| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post. Skip moves on; Save presses Instagram's own bookmark on the post (or, while Rot Report is recording the page, keeps the post in Rot Report instead), then moves on. |
 
 ### X
 
 | Filter | Effect |
 |---|---|
-| Following Feed | Opens the Following tab instead of For you, and hides For you. |
-| Ads | Hides promoted posts. |
-| Who to Follow | Hides follow suggestions in the home timeline and sidebar. |
-| Trends | Hides "What's happening" and the Explore feed, and blocks trending pages. Search still works. |
-| Grok & Premium | Hides Grok buttons and Premium upsells. |
-| Engagement Counts | Hides reply, repost, like, view and follower counts. |
-| Notification Badges | Hides unread counts and the count in the tab title. |
-| Autoplay | Keeps videos paused until you tap them. |
-| Daily Time Limit | A separate daily limit for X, with its own minutes. |
-| One at a Time | Off to start. Shows one post per screen on your home timeline. Skip moves on; Save presses the post's own bookmark where X shows one, then moves on. |
+| Open Following Feed | Opens the Following tab instead of For you, and hides For you. |
+| Hide Ads | Hides promoted posts. |
+| Hide Who to Follow | Hides follow suggestions in the home timeline and sidebar. |
+| Hide Trends | Hides "What's happening" and the Explore feed, and blocks trending pages. Search still works. |
+| Hide Grok & Premium | Hides Grok buttons and Premium upsells. |
+| Hide Engagement Counts | Hides reply, repost, like, view and follower counts. |
+| Hide Notification Badges | Hides unread counts and the count in the tab title. |
+| Stop Autoplay | Keeps videos paused until you tap them. |
+| Daily Time Limit | Off to start. A separate daily limit for X, with its own minutes. |
+| One at a Time | Off to start. Shows one post per screen on your home timeline. Skip moves on; Save presses the post's own bookmark where X shows one (or, while Rot Report is recording the page, keeps the post in Rot Report instead), then moves on. |
 
 The extension's popup shows the settings for the site you are on (a switch
 at the top changes site), how many things each filter is hiding on the open
@@ -157,8 +157,9 @@ own.
   runs only on instagram.com, x.com and twitter.com. Your filter choices sync through your
   browser account.
 - The app stores your choices on the device.
-- Daily usage is kept in each site's own local storage on your device, so the
-  time limit works without any extra permissions.
+- Today's count for the daily limit stays on your device. The extension
+  keeps it in its own storage, where the site can't read or change it. The
+  app keeps it in the site's local storage inside the app.
 
 ### Reporting to your own Rot Report server (Android app, off by default)
 

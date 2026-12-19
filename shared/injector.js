@@ -11,6 +11,8 @@
  *   destroyFilters()                            remove all filters and observers
  *   notify(message)                             show a short toast
  *   inspect()                                   snapshot of every state below
+ *   setUsageStore(store)                        the host keeps today's count somewhere the site can't reach
+ *   setRecorder(on)                             the host app says whether it is recording the page for Rot Report
  *   setForeground(on)                           the host app says whether the page is on screen
  *
  * The engine holds several small state machines. Each has named states that
@@ -23,6 +25,8 @@
  *   redirects  per automatic redirect: on | tripped (loop guard) | unavailable
  *   redirectedFrom  the path (or 'tab:<name>') the engine moved you from, or null
  *   feedMode   normal | paged (one item per screen)
+ *   usageKept  host | page (where today's count for the limit is stored)
+ *   saveTo     recorder | site (where Save puts a post, see saveItem)
  *   layout     narrow | wide
  *
  * Every element the engine hides carries data-ind-hidden="<filter id>", which
@@ -42,6 +46,8 @@
   const FROM_ATTR = 'data-ind-redirected-from';
   const MODE_ATTR = 'data-ind-feed-mode';
   const ACTION_ATTR = 'data-ind-action';
+  // The address of a saved post, for Rot Report to keep as its link.
+  const ITEM_URL_ATTR = 'data-ind-item-url';
   const UNCLIP_ATTR = 'data-ind-unclip';
   const FEED_TOP_VAR = '--ind-feed-top';
   const NARROW_QUERY = '(max-width: 767px)';
@@ -428,14 +434,50 @@
     actOnItem('skip');
   }
 
-  // Save presses the site's own save control on the post, exactly as your
-  // finger would, so the post lands in the site's own saved list. A post
-  // that is already saved is left saved.
+  // Rot Report, when it is recording this page, says so on <html>. A host
+  // app that does its own recording says so through setRecorder.
+  const RECORDER_ATTR = 'data-rotreport';
+  let hostRecorder = false;
+  function recorderOn() {
+    return hostRecorder || document.documentElement.getAttribute(RECORDER_ATTR) === 'recording';
+  }
+
+  function setRecorder(on) {
+    hostRecorder = !!on;
+  }
+
+  // The address of one post, from the first of the site's `link` selectors
+  // that finds a link inside it.
+  function itemUrl(item) {
+    const paged = plan.paged;
+    const selectors = [].concat(paged.link || []);
+    for (const selector of selectors) {
+      const link = safe(() => item.querySelector(selector));
+      const url = link && safe(() => new URL(link.getAttribute('href'), location.href));
+      if (!url) continue;
+      const path = paged.linkPath ? (url.pathname.match(paged.linkPath) || [])[0] : url.pathname;
+      if (path) return url.origin + path;
+    }
+    return null;
+  }
+
+  // Where a save goes. While Rot Report is recording the page, the post is
+  // marked as saved, with its address, for Rot Report to keep; the site's
+  // own save control is not pressed. Otherwise Save presses that control,
+  // exactly as your finger would, so a save is never lost. A post that is
+  // already saved on the site is left saved.
   function saveItem() {
     actOnItem('save', item => {
       const paged = plan.paged;
+      if (recorderOn()) {
+        const url = itemUrl(item);
+        if (url) item.setAttribute(ITEM_URL_ATTR, url);
+        else item.removeAttribute(ITEM_URL_ATTR);
+        showToast('Saved to Rot Report');
+        return true;
+      }
       if (paged.saved && safe(() => item.querySelector(paged.saved))) return true;
-      const control = safe(() => item.querySelector(paged.save));
+      const control = paged.save ? safe(() => item.querySelector(paged.save)) : null;
       if (!control) {
         showToast('Couldn\'t find Save on this post');
         return false;
@@ -506,6 +548,7 @@
       else {
         // What you did to each post belongs to the mode; it goes with it.
         document.querySelectorAll('[' + ACTION_ATTR + ']').forEach(el => el.removeAttribute(ACTION_ATTR));
+        document.querySelectorAll('[' + ITEM_URL_ATTR + ']').forEach(el => el.removeAttribute(ITEM_URL_ATTR));
         feedTopPx = 0;
         feedTopMeasuredAt = 0;
         html.style.removeProperty(FEED_TOP_VAR);
@@ -1402,14 +1445,36 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   }
 
+  // Where today's count is kept. By default that is the site's own storage,
+  // which the site can read and change: it could see how long you have been
+  // there, clear the count, or run it up to lock you out. A host that has
+  // somewhere the site can't reach (the extension does) hands it over with
+  // setUsageStore: { read() -> text or null, write(text) }.
+  let usageStore = null;
+  function setUsageStore(store) {
+    usageStore = store && typeof store.read === 'function' && typeof store.write === 'function' ? store : null;
+    if (!usageStore) return;
+    // A count kept in the site's storage by an earlier version is carried
+    // over once, then removed. It is never read from there again.
+    const old = readJson('localStorage', KEYS.usage, null);
+    storageRemove('localStorage', KEYS.usage);
+    if (old && old.date === today() && typeof old.seconds === 'number' && !safe(() => usageStore.read())) {
+      safe(() => usageStore.write(JSON.stringify({ date: old.date, seconds: old.seconds, extraMinutes: old.extraMinutes || 0 })));
+    }
+  }
+
   function readUsage() {
-    const usage = readJson('localStorage', KEYS.usage, null);
-    if (!usage || usage.date !== today()) return { date: today(), seconds: 0, extraMinutes: 0 };
+    let usage = null;
+    if (usageStore) usage = safe(() => JSON.parse(usageStore.read() || 'null')) || null;
+    else usage = readJson('localStorage', KEYS.usage, null);
+    if (!usage || usage.date !== today() || typeof usage.seconds !== 'number') return { date: today(), seconds: 0, extraMinutes: 0 };
     return usage;
   }
 
   function writeUsage(usage) {
-    storageSet('localStorage', KEYS.usage, JSON.stringify(usage));
+    const text = JSON.stringify(usage);
+    if (usageStore) safe(() => usageStore.write(text));
+    else storageSet('localStorage', KEYS.usage, text);
   }
 
   function flushUsage() {
@@ -1672,6 +1737,8 @@
       redirects,
       redirectedFrom,
       feedMode: filters.length && pagedOn() ? 'paged' : 'normal',
+      saveTo: recorderOn() ? 'recorder' : 'site',
+      usageKept: usageStore ? 'host' : 'page',
       hiddenTotal,
       filters: filterStates,
     };
@@ -1851,7 +1918,7 @@
     cutoffs = [];
   }
 
-  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, setForeground };
+  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, setForeground, setRecorder, setUsageStore };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

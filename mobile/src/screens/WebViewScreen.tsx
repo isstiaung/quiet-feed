@@ -24,6 +24,8 @@ import {
   buildCollectorUpdateScript,
 } from '../utils/report/collectorBridge';
 import type { CollectorConfig, Reporter } from '../utils/report/reporter';
+import { useStyles } from '../theme';
+import type { Theme } from '../utils/theme';
 
 const USER_AGENT =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
@@ -53,6 +55,7 @@ interface LoadRequest {
 }
 
 export default function WebViewScreen({ config, active, appActive, reporter, onOpenSettings }: Props) {
+  const [styles] = useStyles(makeStyles);
   const [activeSite, setActiveSite] = useState(SITES[0].id);
   // Sites opened so far. Each keeps its WebView, so switching keeps your place.
   const [opened, setOpened] = useState<string[]>([SITES[0].id]);
@@ -161,6 +164,7 @@ interface SiteWebViewProps {
 }
 
 function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, injectScript, registerBack, registerHome }: SiteWebViewProps) {
+  const [styles] = useStyles(makeStyles);
   const webViewRef = useRef<WebView>(null);
   const canGoBack = useRef(false);
   // Changed only to go back to the site's first page: a new source reloads
@@ -314,49 +318,55 @@ function SiteWebView({ siteId, visible, onScreen, config, collector, reporter, i
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (t: Theme) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: t.surface,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 4,
     borderBottomWidth: 1,
-    borderBottomColor: '#dbdbdb',
-    backgroundColor: '#ffffff',
+    borderBottomColor: t.line,
+    backgroundColor: t.surface,
   },
   switcher: {
     flexDirection: 'row',
-    backgroundColor: '#efefef',
-    borderRadius: 18,
+    backgroundColor: t.sunken,
+    borderRadius: 22,
     padding: 3,
   },
   switchBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 15,
+    minHeight: 40,
+    minWidth: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 19,
   },
   switchBtnActive: {
-    backgroundColor: '#0F766E',
+    backgroundColor: t.accent,
   },
   switchText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#262626',
+    color: t.text,
   },
   switchTextActive: {
-    color: '#ffffff',
+    color: t.onAccent,
   },
   headerBtn: {
-    padding: 4,
+    width: 48,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   settingsIcon: {
     fontSize: 22,
-    color: '#262626',
+    color: t.text,
   },
   body: {
     flex: 1,
@@ -375,18 +385,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
-    backgroundColor: '#ffffff',
+    backgroundColor: t.surface,
   },
   failedTitle: {
     fontSize: 18,
     fontWeight: '600',
-    color: '#262626',
+    color: t.text,
     marginBottom: 8,
     textAlign: 'center',
   },
   failedBody: {
     fontSize: 14,
-    color: '#6b6b6b',
+    color: t.muted,
     marginBottom: 20,
     textAlign: 'center',
   },
@@ -395,13 +405,13 @@ const styles = StyleSheet.create({
     minWidth: 140,
     paddingHorizontal: 20,
     borderRadius: 8,
-    backgroundColor: '#0F766E',
+    backgroundColor: t.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
   failedBtnText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#ffffff',
+    color: t.onAccent,
   },
 });

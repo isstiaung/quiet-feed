@@ -12,7 +12,8 @@ const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSaf
 const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript } = require('../../tests/.compiled/utils/filterBridge.js');
 const mobile = require('../../tests/.compiled/utils/filters.js');
 
-const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, {}, {});';
+// The daily limit is off to start; these suites switch it on to test it.
+const EXT_BOOT = engineSource() + '\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, { dailyLimit: true, xDailyLimit: true }, {});';
 const redirectedFrom = page => page.evaluate(() => ({ attr: document.documentElement.getAttribute('data-ind-redirected-from'), snap: window.__INSTA_INJECTOR.inspect().redirectedFrom }));
 const report = createReporter();
 const check = report.check;
@@ -485,6 +486,46 @@ async function suitePaged(browser, tag) {
   await page.waitForTimeout(400);
   const none = await page.evaluate(ids => ({ mark: document.getElementById(ids[2]).getAttribute('data-ind-action'), top: Math.round(document.getElementById(ids[2]).getBoundingClientRect().top) }), layout.ids);
   check(S, 'a post with no bookmark is not marked saved, and you stay on it', none.mark === null && Math.abs(none.top) < 3 && /Save/.test(await toast(page) || ''), JSON.stringify(none) + ' ' + await toast(page));
+
+  // While Rot Report records the page, Save is kept there, not on the site.
+  check(S, 'saves go to the site while nothing is recording', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'site', '');
+  await page.evaluate(() => {
+    document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
+    document.querySelector('#save-normal svg').setAttribute('aria-label', 'Save');
+    window.__saves = 0;
+    document.documentElement.setAttribute('data-rotreport', 'recording');
+    window.scrollTo(0, 0);
+  });
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(700);
+  const kept = await page.evaluate(ids => ({
+    mark: document.getElementById(ids[0]).getAttribute('data-ind-action'),
+    url: document.getElementById(ids[0]).getAttribute('data-ind-item-url'),
+    presses: window.__saves || 0,
+    to: window.__INSTA_INJECTOR.inspect().saveTo,
+    top: Math.round(document.getElementById(ids[1]).getBoundingClientRect().top),
+  }), layout.ids);
+  check(S, 'while Rot Report records, Save marks the post with its address and leaves the bookmark alone',
+    kept.mark === 'save' && kept.url === IG + '/p/abc/' && kept.presses === 0 && kept.to === 'recorder' && Math.abs(kept.top) < 3 && /Rot Report/.test(await toast(page) || ''), JSON.stringify(kept));
+  // The third post has no bookmark and no link: it is still kept.
+  await page.evaluate(ids => document.getElementById(ids[2]).scrollIntoView({ block: 'start' }), layout.ids);
+  await page.waitForTimeout(400);
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(500);
+  const bare = await page.evaluate(ids => ({ mark: document.getElementById(ids[2]).getAttribute('data-ind-action'), url: document.getElementById(ids[2]).getAttribute('data-ind-item-url') }), layout.ids);
+  check(S, 'a post with no bookmark can be saved to Rot Report', bare.mark === 'save' && bare.url === null, JSON.stringify(bare));
+  // The mark gone, saves go back to the site.
+  await page.evaluate(() => { document.documentElement.removeAttribute('data-rotreport'); document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.click('[data-ind-ui="save"]');
+  await page.waitForTimeout(600);
+  const back = await page.evaluate(() => ({ presses: window.__saves || 0, to: window.__INSTA_INJECTOR.inspect().saveTo }));
+  check(S, 'once Rot Report stops recording, Save presses the site\'s bookmark again', back.presses === 1 && back.to === 'site', JSON.stringify(back));
+  // An app that records the page itself says so without a mark.
+  await page.evaluate(() => window.__INSTA_INJECTOR.setRecorder(true));
+  check(S, 'a host app can say it is recording', (await page.evaluate(() => window.__INSTA_INJECTOR.inspect().saveTo)) === 'recorder' && !(await page.evaluate(() => document.documentElement.hasAttribute('data-rotreport'))), '');
+  await page.evaluate(() => window.__INSTA_INJECTOR.setRecorder(false));
   await page.evaluate(ids => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById(ids[1]).scrollIntoView({ block: 'start' }); }, layout.ids);
   await page.waitForTimeout(300);
 
