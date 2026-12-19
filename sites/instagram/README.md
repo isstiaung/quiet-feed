@@ -14,8 +14,9 @@ like counts, app promos, notification badges, autoplay and the daily limit.
 - **Ads on the phone layout** are labelled "Ad", not "Sponsored" (seen in
   the Android app, 2026-12-20). The rule for that label is a guess from the
   outside: the page's markup could not be read there, only the label and
-  the fact that such a post gave Save no `/p/` or `/reel/` link. Not yet
-  confirmed to hide them on a phone.
+  the fact that such a post gave Save no `/p/` or `/reel/` link. Seen
+  hiding them in the Android app on 2026-12-20 (Settings counted 4 hidden,
+  and none were left in the feed).
 - **Hooks:** `hideSuggestionBlock` finds the block around a "Suggested for
   you" heading; `hideNotesRow` finds the row of Notes bubbles above the chats; `hideAdPost`
   hides a post labelled "Ad" that has no page of its own.
