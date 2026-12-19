@@ -65,4 +65,14 @@ const toast = page => page.evaluate(() => {
   return el && el.style.opacity === '1' ? el.textContent : null;
 });
 
-module.exports = { mockPage, REPO, IG, IG_URL, X, X_URL, FIXTURE, engineSource, serveFixture, serveXFixture, createReporter, gotoSafe, hidden, text, toast };
+/**
+ * The browsers a suite runs in, as [name, type] pairs. All of them, unless
+ * TEST_BROWSER names one: the runner uses that to give each browser its own
+ * process, so a long suite's two halves run side by side.
+ */
+function browsersToTest(types) {
+  const only = process.env.TEST_BROWSER;
+  return Object.entries(types).filter(([name]) => !only || name === only);
+}
+
+module.exports = { browsersToTest, mockPage, REPO, IG, IG_URL, X, X_URL, FIXTURE, engineSource, serveFixture, serveXFixture, createReporter, gotoSafe, hidden, text, toast };

@@ -7,7 +7,7 @@
  */
 const path = require('path');
 const { chromium, webkit } = require('playwright');
-const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast } = require('./helpers');
+const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast, browsersToTest } = require('./helpers');
 
 const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript, buildStateScript } = require('./.compiled/utils/filterBridge.js');
 const view = require('./.compiled/utils/settingsView.js');
@@ -253,7 +253,7 @@ function unitChecks() {
 
 (async () => {
   unitChecks();
-  for (const [tag, type] of [['chromium', chromium], ['webkit', webkit]]) {
+  for (const [tag, type] of browsersToTest({ chromium, webkit })) {
     const browser = await type.launch();
     try {
       await suiteMobileBridge(browser, tag);

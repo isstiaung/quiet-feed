@@ -7,7 +7,7 @@
  */
 const path = require('path');
 const { chromium, webkit } = require('playwright');
-const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast } = require('../../tests/helpers');
+const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast, browsersToTest } = require('../../tests/helpers');
 
 const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript } = require('../../tests/.compiled/utils/filterBridge.js');
 const mobile = require('../../tests/.compiled/utils/filters.js');
@@ -779,7 +779,7 @@ async function suiteSearchLoop(browser, tag) {
 }
 
 (async () => {
-  for (const [tag, type] of [['chromium', chromium], ['webkit', webkit]]) {
+  for (const [tag, type] of browsersToTest({ chromium, webkit })) {
     const browser = await type.launch();
     try {
       await suiteDesktop(browser, tag);

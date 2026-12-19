@@ -8,7 +8,7 @@ process.env.NODE_PATH = path.resolve(__dirname, '../mobile/node_modules');
 require('module').Module._initPaths();
 
 const { chromium, webkit } = require('playwright');
-const { IG, IG_URL, X, X_URL, serveFixture, serveXFixture, createReporter, gotoSafe } = require('./helpers');
+const { IG, IG_URL, X, X_URL, serveFixture, serveXFixture, createReporter, gotoSafe, browsersToTest } = require('./helpers');
 const { buildInjectScript } = require('./.compiled/utils/filterBridge.js');
 const bridge = require('./.compiled/utils/report/collectorBridge.js');
 const rot = require('./.compiled/generated/rotReport.js');
@@ -351,7 +351,7 @@ function unitScripts() {
 
 (async () => {
   unitScripts();
-  for (const [tag, type] of [['chromium', chromium], ['webkit', webkit]]) {
+  for (const [tag, type] of browsersToTest({ chromium, webkit })) {
     const browser = await type.launch();
     try {
       await suiteX(browser, tag);
