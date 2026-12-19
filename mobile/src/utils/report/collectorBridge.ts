@@ -23,10 +23,24 @@ function literal(value: unknown): string {
  * and after load); the second run finds the collector and leaves it alone.
  */
 export function buildCollectorScript(config: CollectorConfig, onScreen: boolean): string {
+  // The WebView runs this in every page it loads, and a link can lead off
+  // the sites. Only a page on a host some definition names gets a collector;
+  // anywhere else gets nothing: no device id, no settings, no handle.
+  const hosts: string[] = [];
+  for (const definition of config.definitions) {
+    const named = (definition as { hosts?: unknown }).hosts;
+    if (Array.isArray(named)) for (const host of named) if (typeof host === 'string' && host) hosts.push(host.toLowerCase());
+  }
   return `
 (function () {
   try {
     if (window.${HANDLE}) return;
+    var hosts = ${literal(hosts)};
+    var here = String(location.hostname || '').toLowerCase();
+    var onSite = location.protocol === 'https:' && hosts.some(function (host) {
+      return here === host || here.slice(-(host.length + 1)) === '.' + host;
+    });
+    if (!onSite) return;
     var send = function (message) {
       try { window.ReactNativeWebView.postMessage(JSON.stringify(message)); } catch (e) {}
     };

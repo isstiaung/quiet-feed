@@ -177,6 +177,27 @@ async function suiteOff(browser, tag) {
   await context.close();
 }
 
+// A link can lead the WebView off the sites; the same scripts run there.
+async function suiteOffSite(browser, tag) {
+  const S = `${tag} collector off the sites`;
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  for (const pattern of [/^https:\/\/news\.example\//, /^https:\/\/x\.com\.evil\.example\//]) await context.route(pattern, serveXFixture);
+  await context.addInitScript(CHANNEL);
+  await context.addInitScript(bridge.buildCollectorScript(CONFIG, true));
+  const page = await context.newPage();
+  for (const url of ['https://news.example/home', 'https://x.com.evil.example/home']) {
+    await gotoSafe(page, url);
+    await page.evaluate(bridge.buildCollectorScript(CONFIG, true));
+    await page.waitForTimeout(300);
+    const state = await page.evaluate(device => ({
+      handle: typeof window.__QF_RR, sent: window.__sent.length,
+      knowsDevice: document.documentElement.outerHTML.includes(device),
+    }), DEVICE);
+    check(S, `${new URL(url).hostname} gets no collector and nothing is sent`, state.handle === 'undefined' && state.sent === 0 && !state.knowsDevice, JSON.stringify(state));
+  }
+  await context.close();
+}
+
 function unitScripts() {
   const S = 'collector scripts';
   const script = bridge.buildCollectorScript({ deviceId: DEVICE, settings: { caps: { title: 10 } }, definitions: [{ id: 'x', note: 'a b</script>' }] }, false);
@@ -203,6 +224,7 @@ function unitScripts() {
       await suitePaged(browser, tag);
       await suiteInstagram(browser, tag);
       await suiteOff(browser, tag);
+      await suiteOffSite(browser, tag);
       await suiteBareStart(browser, tag);
     } catch (e) {
       check(tag, 'suite crashed', false, e.stack);

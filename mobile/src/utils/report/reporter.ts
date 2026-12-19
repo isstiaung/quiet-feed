@@ -13,7 +13,7 @@
  */
 import { RecordBuffer, Tombstone, isRecord } from './buffer';
 import { Fetch, getDefinitionFile, getManifest, getSettings, ingest, normalizeCode, normalizeServer, pair } from './client';
-import { SiteDefinitionLike, compareDefinitionVersions, looksLikeDefinition, verifyDefinitionUpdate } from './definitions';
+import { SiteDefinitionLike, compareDefinitionVersions, looksLikeDefinition, privacyFloorOk, semverLte, verifyDefinitionUpdate } from './definitions';
 import { isUlid, ulid } from './ulid';
 
 export const SOURCE = 'quietfeed-android';
@@ -58,6 +58,8 @@ interface Persisted {
   settingsEtag: string | null;
   /** Remote definitions that passed every check, by site id. */
   definitions: Record<string, { version: string; raw: string }>;
+  /** The signing keys this build trusted when those definitions were accepted. */
+  definitionsKeys: string | null;
   lastSyncAt: number | null;
   lastRefreshAt: number | null;
 }
@@ -95,6 +97,9 @@ export class Reporter {
   private backoffMs = 0;
   private backoffUntil = 0;
   private syncing: Promise<void> | null = null;
+  private syncingForced = false;
+  /** Goes up on pair and disconnect, so a call that was out when either happened is ignored. */
+  private generation = 0;
   private snapshot: ReportState | null = null;
   private loading: Promise<void> | null = null;
 
@@ -105,7 +110,7 @@ export class Reporter {
   private blank(): Persisted {
     return {
       enabled: false, server: null, deviceId: '', deviceName: '', paired: false, needsRepair: false,
-      settings: null, settingsEtag: null, definitions: {}, lastSyncAt: null, lastRefreshAt: null,
+      settings: null, settingsEtag: null, definitions: {}, definitionsKeys: null, lastSyncAt: null, lastRefreshAt: null,
     };
   }
 
@@ -126,14 +131,58 @@ export class Reporter {
       if (saved && typeof saved === 'object') this.p = { ...this.blank(), ...saved };
     } catch { /* start fresh */ }
     if (!this.p.definitions || typeof this.p.definitions !== 'object') this.p.definitions = {};
+    this.recheckDefinitions();
     // Paired means a token is really there.
     if (this.p.paired && !(await this.safe(() => this.deps.token.get()))) this.p.paired = false;
-    if (this.p.enabled && this.p.paired) {
+    if (this.collecting) {
       try {
         this.buffer.restore(JSON.parse((await this.deps.records.get()) || 'null'));
       } catch { /* a damaged file is dropped */ }
+    } else {
+      // Off, unpaired or refused by the server: nothing may be left waiting.
+      await this.dropRecords();
     }
     this.changed(true);
+  }
+
+  private keysMark(): string {
+    return this.deps.publicKeys.join(',');
+  }
+
+  /** The stored definition for a site, if this build would still accept it. */
+  private storedDefinition(id: string): SiteDefinitionLike | null {
+    const bundled = this.deps.bundled[id];
+    const remote = Object.prototype.hasOwnProperty.call(this.p.definitions, id) ? this.p.definitions[id] : null;
+    if (!bundled || !remote || this.p.definitionsKeys !== this.keysMark()) return null;
+    if (compareDefinitionVersions(remote.version, bundled.version) <= 0) return null;
+    try {
+      const parsed = JSON.parse(remote.raw);
+      if (!looksLikeDefinition(parsed) || parsed.id !== id || parsed.version !== remote.version) return null;
+      if (!semverLte(parsed.min_core, this.deps.collectorVersion)) return null;
+      // The private pages this build ships are a floor an update may not go under.
+      return privacyFloorOk(parsed, bundled) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * A definition was checked when it was downloaded, by the build that was
+   * installed then. After an app update the shipped private pages, the
+   * trusted keys or the collector may differ, so what is stored is checked
+   * again and dropped if this build would not have taken it.
+   */
+  private recheckDefinitions(): void {
+    for (const id of Object.keys(this.p.definitions)) {
+      if (!this.storedDefinition(id)) delete this.p.definitions[id];
+    }
+    this.p.definitionsKeys = this.keysMark();
+  }
+
+  private async dropRecords(): Promise<void> {
+    this.buffer.clear();
+    this.buffer.dirty = false;
+    await this.safe(() => this.deps.records.remove());
   }
 
   private async safe<T>(fn: () => Promise<T>): Promise<T | null> {
@@ -159,6 +208,11 @@ export class Reporter {
     return this.p.enabled && this.p.paired;
   }
 
+  /** Whether pages may collect: on, paired, and the server still takes this phone. */
+  private get collecting(): boolean {
+    return this.active && !this.p.needsRepair;
+  }
+
   /** The same object until something changes, so React can compare it. */
   getState(): ReportState {
     if (!this.snapshot) {
@@ -179,8 +233,13 @@ export class Reporter {
   async saveRecords(): Promise<void> {
     if (!this.buffer.dirty) return;
     this.buffer.dirty = false;
-    if (this.buffer.size) await this.safe(() => this.deps.records.set(JSON.stringify(this.buffer.snapshot())));
-    else await this.safe(() => this.deps.records.remove());
+    try {
+      if (this.buffer.size) await this.deps.records.set(JSON.stringify(this.buffer.snapshot()));
+      else await this.deps.records.remove();
+    } catch {
+      // The write failed (storage full): try again on the next save.
+      this.buffer.dirty = true;
+    }
   }
 
   /**
@@ -190,10 +249,9 @@ export class Reporter {
   async setEnabled(enabled: boolean): Promise<void> {
     if (this.p.enabled === enabled) return;
     this.p.enabled = enabled;
-    if (!enabled) {
-      this.buffer.clear();
-      await this.saveRecords();
-    }
+    // The file is removed whether or not anything is in memory: records
+    // can be on disk that were never read back in.
+    if (!enabled) await this.dropRecords();
     await this.save();
     this.changed(true);
     if (enabled) void this.sync(true);
@@ -212,9 +270,12 @@ export class Reporter {
       return 'unexpected';
     }
     if (!isUlid(this.p.deviceId)) this.p.deviceId = ulid(this.deps.now(), this.deps.random);
+    this.generation++;
+    // Whatever was waiting was gathered for the pairing before this one.
+    await this.dropRecords();
     this.p = {
       ...this.p, server, deviceName: result.deviceName, paired: true, needsRepair: false,
-      settings: null, settingsEtag: null, definitions: {}, lastRefreshAt: null, lastSyncAt: null,
+      settings: null, settingsEtag: null, definitions: {}, definitionsKeys: this.keysMark(), lastRefreshAt: null, lastSyncAt: null,
     };
     this.backoffMs = 0;
     this.backoffUntil = 0;
@@ -226,10 +287,9 @@ export class Reporter {
 
   /** Forgets the token, the waiting records and everything the server sent. */
   async disconnect(): Promise<void> {
+    this.generation++;
     await this.safe(() => this.deps.token.remove());
-    this.buffer.clear();
-    await this.safe(() => this.deps.records.remove());
-    this.buffer.dirty = false;
+    await this.dropRecords();
     this.p = { ...this.blank(), deviceId: this.p.deviceId, server: this.p.server };
     this.offline = false;
     await this.save();
@@ -243,18 +303,8 @@ export class Reporter {
 
   /** What the pages should run, or null when nothing should be collected. */
   collectorConfig(): CollectorConfig | null {
-    if (!this.active || !isUlid(this.p.deviceId)) return null;
-    const definitions = Object.keys(this.deps.bundled).map(id => {
-      const bundled = this.deps.bundled[id];
-      const remote = this.p.definitions[id];
-      if (remote && compareDefinitionVersions(remote.version, bundled.version) > 0) {
-        try {
-          const parsed = JSON.parse(remote.raw);
-          if (looksLikeDefinition(parsed)) return parsed;
-        } catch { /* fall through to the shipped one */ }
-      }
-      return bundled;
-    });
+    if (!this.collecting || !isUlid(this.p.deviceId)) return null;
+    const definitions = Object.keys(this.deps.bundled).map(id => this.storedDefinition(id) || this.deps.bundled[id]);
     return { deviceId: this.p.deviceId, settings: this.p.settings || {}, definitions };
   }
 
@@ -263,7 +313,7 @@ export class Reporter {
    * for this device, are kept.
    */
   accept(data: string, sourceUrl: string): boolean {
-    if (!this.active || !this.deps.isSiteUrl(sourceUrl)) return false;
+    if (!this.collecting || !this.deps.isSiteUrl(sourceUrl)) return false;
     let message: any;
     try {
       message = JSON.parse(data);
@@ -288,7 +338,7 @@ export class Reporter {
   private async dropDefinitions(ids: unknown[]): Promise<void> {
     let dropped = false;
     for (const id of ids) {
-      if (typeof id === 'string' && this.p.definitions[id]) {
+      if (typeof id === 'string' && Object.prototype.hasOwnProperty.call(this.p.definitions, id)) {
         delete this.p.definitions[id];
         dropped = true;
       }
@@ -304,36 +354,55 @@ export class Reporter {
    */
   sync(force = false): Promise<void> {
     if (!this.syncing) {
+      this.syncingForced = force;
       this.syncing = this.runSync(force).finally(() => { this.syncing = null; });
+      return this.syncing;
     }
+    // A forced call (Send now, pairing, switching on) is not swallowed by an
+    // ordinary one that happens to be running: it runs straight after it.
+    if (force && !this.syncingForced) return this.syncing.then(() => this.sync(true), () => this.sync(true));
     return this.syncing;
   }
 
   private async runSync(force: boolean): Promise<void> {
     if (!this.active || this.p.needsRepair || !this.p.server) return;
+    const generation = this.generation;
+    const stale = () => generation !== this.generation;
     const token = await this.safe(() => this.deps.token.get());
+    if (stale()) return;
     if (!token) {
       this.p.paired = false;
+      await this.dropRecords();
       await this.save();
       this.changed(true);
       return;
     }
     const now = this.deps.now();
-    if (!force && now < this.backoffUntil) return;
+    // A wait that ends further off than the longest wait there is came from a
+    // clock that has since been set back.
+    if (!force && now < this.backoffUntil && this.backoffUntil - now <= BACKOFF_MAX_MS) return;
     const server = this.p.server;
 
-    if (force || this.p.lastRefreshAt === null || now - this.p.lastRefreshAt >= REFRESH_EVERY_MS) {
-      if (!(await this.refresh(server, token))) return this.fail();
-      if (this.p.needsRepair) return this.finish();
+    // A last refresh in the future is the same: the clock moved, so refresh.
+    const last = this.p.lastRefreshAt;
+    if (force || last === null || last > now || now - last >= REFRESH_EVERY_MS) {
+      const refreshed = await this.refresh(server, token, stale);
+      if (refreshed === 'stale') return;
+      if (refreshed === 'retry') return this.fail();
+      if (this.p.needsRepair) {
+        await this.dropRecords();
+        return this.finish();
+      }
     }
 
     let limit: number | undefined;
     for (let round = 0; round < 40; round++) {
       // Stop if the user switched off or disconnected while a call was out.
-      if (!this.active || this.p.server !== server) return;
+      if (stale() || !this.active || this.p.server !== server) return;
       const batch = this.buffer.nextBatch(limit);
       if (!batch.length) break;
       const result = await ingest(this.deps.fetch, server, token, batch.map(b => b.record));
+      if (stale()) return;
       if (result.status === 'ok') {
         // Refused records go too: the server will never take them.
         this.buffer.settle(batch);
@@ -343,7 +412,10 @@ export class Reporter {
         if (batch.length === 1) this.buffer.settle(batch);
         else limit = Math.max(1, Math.floor(batch.length / 2));
       } else if (result.status === 'repair') {
+        // The server no longer takes this phone: stop collecting, keep nothing.
         this.p.needsRepair = true;
+        await this.dropRecords();
+        this.changed(true);
         break;
       } else {
         return this.fail();
@@ -371,13 +443,19 @@ export class Reporter {
     this.changed();
   }
 
-  /** Returns false if the server couldn't be reached. */
-  private async refresh(server: string, token: string): Promise<boolean> {
+  /**
+   * 'retry' if the server couldn't be reached; 'stale' if the phone was
+   * disconnected or paired again while a call was out, in which case nothing
+   * the server sent is kept.
+   */
+  private async refresh(server: string, token: string, stale: () => boolean): Promise<'ok' | 'retry' | 'stale'> {
     const settings = await getSettings(this.deps.fetch, server, token, this.p.settingsEtag);
-    if (settings.status === 'retry') return false;
+    if (stale()) return 'stale';
+    if (settings.status === 'retry') return 'retry';
     if (settings.status === 'repair') {
       this.p.needsRepair = true;
-      return true;
+      this.changed(true);
+      return 'ok';
     }
     let config = false;
     if (settings.status === 'ok') {
@@ -388,25 +466,27 @@ export class Reporter {
     }
 
     const manifest = await getManifest(this.deps.fetch, server, token);
+    if (stale()) return 'stale';
     if (manifest) {
       const current: Record<string, string | undefined> = {};
       for (const id of Object.keys(this.deps.bundled)) {
-        const remote = this.p.definitions[id];
-        const shipped = this.deps.bundled[id].version;
-        current[id] = remote && compareDefinitionVersions(remote.version, shipped) > 0 ? remote.version : shipped;
+        const stored = this.storedDefinition(id);
+        current[id] = stored ? stored.version : this.deps.bundled[id].version;
       }
       const result = await verifyDefinitionUpdate({
         manifest, publicKey: this.deps.publicKeys, current, bundled: this.deps.bundled,
         coreVersion: this.deps.collectorVersion,
         fetchFile: id => getDefinitionFile(this.deps.fetch, server, token, id),
       });
+      if (stale()) return 'stale';
       for (const { def, raw } of result.accepted) {
         this.p.definitions[def.id] = { version: def.version, raw };
         config = true;
       }
+      this.p.definitionsKeys = this.keysMark();
     }
     this.p.lastRefreshAt = this.deps.now();
     if (config) this.changed(true);
-    return true;
+    return 'ok';
   }
 }

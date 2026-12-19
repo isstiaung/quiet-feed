@@ -423,6 +423,167 @@ async function unitReporter() {
   check(S, 'damaged saved state starts off', fresh.getState().status === 'off', fresh.getState().status);
 }
 
+// Found by an adversarial review, each first reproduced against the old code.
+async function unitReporterHardening() {
+  const S = 'reporter hardening';
+  const pairUp = async ctx => {
+    await ctx.reporter.load();
+    await ctx.reporter.setEnabled(true);
+    await ctx.reporter.pair('rot.test', 'ABCDE-12345');
+    await ctx.reporter.sync(true);
+    return ctx.reporter.collectorConfig().deviceId;
+  };
+
+  // A definition taken by an older build is checked again by this one.
+  let ctx = setup();
+  let DEV = await pairUp(ctx);
+  ctx.server.files = { x: newer('x') };
+  ctx.clock.now += 1;
+  await ctx.reporter.sync(true);
+  check(S, 'a verified definition is stored', ctx.reporter.collectorConfig().definitions.find(d => d.id === 'x').version === '2026.12.18-1', '');
+  const stricter = { ...BUNDLED, x: { ...BUNDLED.x, private_surfaces: [...BUNDLED.x.private_surfaces, { path: '^/i/grok' }] } };
+  const upgraded = new Reporter({
+    fetch: ctx.server.fetch, now: () => ctx.clock.now, ...ctx.stores, collectorVersion: '0.1.0',
+    publicKeys: [PUBLIC_KEY, STANDBY_KEY], bundled: stricter, isSiteUrl: () => true,
+  });
+  await upgraded.load();
+  check(S, 'after an update that adds a private page, a stored definition without it is dropped before any page runs', upgraded.collectorConfig().definitions.find(d => d.id === 'x') === stricter.x, '');
+  const rekeyed = new Reporter({
+    fetch: ctx.server.fetch, now: () => ctx.clock.now, ...ctx.stores, collectorVersion: '0.1.0',
+    publicKeys: [STANDBY_KEY], bundled: BUNDLED, isSiteUrl: () => true,
+  });
+  ctx.stores.state.value = JSON.stringify({ ...JSON.parse(ctx.stores.state.value), definitions: { x: { version: '2026.12.18-1', raw: newer('x') } }, definitionsKeys: [PUBLIC_KEY, STANDBY_KEY].join(',') });
+  await rekeyed.load();
+  check(S, 'after an update that drops a signing key, definitions stored under the old keys are dropped', rekeyed.collectorConfig().definitions.find(d => d.id === 'x') === BUNDLED.x, '');
+
+  // Off leaves nothing on disk, even when the records were never read back in.
+  ctx = setup();
+  DEV = await pairUp(ctx);
+  ctx.reporter.accept(message(visit('old1', { device_id: DEV })), X_ORIGIN);
+  await ctx.reporter.saveRecords();
+  const realGet = ctx.stores.token.get;
+  ctx.stores.token.get = async () => { throw new Error('keystore'); };
+  let cold = ctx.make();
+  await cold.load();
+  check(S, 'a start with an unreadable token leaves no records on disk', cold.getState().status === 'unpaired' && ctx.stores.records.value === null, String(ctx.stores.records.value));
+  ctx.stores.records.value = JSON.stringify([{ record: visit('old2', { device_id: DEV }), addedAt: 1 }]);
+  await cold.setEnabled(false);
+  check(S, 'switching off removes the records file even when nothing is in memory', ctx.stores.records.value === null, String(ctx.stores.records.value));
+  ctx.stores.token.get = realGet;
+
+  // A call that never answers gives up.
+  const hung = client.withTimeout(() => new Promise(() => {}), 30);
+  const timedOut = await hung('https://rot.test/settings', { method: 'GET', headers: {} }).then(() => 'answered', () => 'gave up');
+  check(S, 'a call the server never answers gives up', timedOut === 'gave up', timedOut);
+  const slowBody = client.withTimeout(async () => ({ status: 200, headers: { get: () => null }, text: () => new Promise(() => {}), arrayBuffer: () => new Promise(() => {}) }), 30);
+  const body = await (await slowBody('https://rot.test/settings', { method: 'GET', headers: {} })).text().then(() => 'read', () => 'gave up');
+  check(S, 'a body that never arrives gives up too', body === 'gave up', body);
+  const quick = client.withTimeout(ctx.server.fetch, 1000);
+  const fine = await quick('https://rot.test/pair', { method: 'POST', headers: {}, body: JSON.stringify({ code: 'ABCDE-12345' }) });
+  check(S, 'a call that answers in time is passed through', fine.status === 201 && JSON.parse(await fine.text()).token === ctx.server.token, String(fine.status));
+
+  // A forced send is not swallowed by an ordinary one already running.
+  ctx = setup();
+  DEV = await pairUp(ctx);
+  ctx.clock.now += REFRESH_EVERY_MS + 1;
+  ctx.server.settings = { version: 2, tombstones: [] };
+  ctx.server.etag = '"2"';
+  ctx.server.down = true;
+  await ctx.reporter.sync();
+  ctx.server.down = false;
+  const ordinary = ctx.reporter.sync();
+  const forced = ctx.reporter.sync(true);
+  await Promise.all([ordinary, forced]);
+  check(S, 'a forced send runs even when an ordinary one was waiting out a failure', ctx.reporter.collectorConfig().settings.version === 2, JSON.stringify(ctx.reporter.collectorConfig().settings));
+
+  // Records gathered for one server never go to the next.
+  ctx = setup();
+  DEV = await pairUp(ctx);
+  ctx.reporter.accept(message(visit('forA', { device_id: DEV })), X_ORIGIN);
+  ctx.server.token = 'idt_revoked_token_0000';
+  await ctx.reporter.sync(true);
+  check(S, 'once the server refuses the phone, nothing more is collected and nothing is kept', ctx.reporter.getState().status === 'repair' && ctx.reporter.collectorConfig() === null &&
+    !ctx.reporter.accept(message(visit('late', { device_id: DEV })), X_ORIGIN) && ctx.reporter.getState().waiting === 0 && ctx.stores.records.value === null, JSON.stringify(ctx.reporter.getState()));
+  const other = fakeServer();
+  ctx.reporter.accept(message(visit('late2', { device_id: DEV })), X_ORIGIN);
+  const swapped = new Reporter({
+    fetch: other.fetch, now: () => ctx.clock.now, ...ctx.stores, collectorVersion: '0.1.0',
+    publicKeys: [PUBLIC_KEY, STANDBY_KEY], bundled: BUNDLED, isSiteUrl: () => true,
+  });
+  ctx.stores.records.value = JSON.stringify([{ record: visit('forA2', { device_id: DEV }), addedAt: 1 }]);
+  await swapped.load();
+  await swapped.pair('b.test', 'ABCDE-12345');
+  await swapped.sync(true);
+  check(S, 'pairing with another server sends it nothing gathered before', other.received.length === 0, JSON.stringify(other.received.map(r => r.id)));
+
+  // Disconnect while a call is out: what comes back is not kept.
+  ctx = setup();
+  await ctx.reporter.load();
+  await ctx.reporter.setEnabled(true);
+  await ctx.reporter.pair('rot.test', 'ABCDE-12345');
+  await ctx.reporter.sync(true);
+  ctx.server.settings = { version: 3, tombstones: [{ target_type: 'domain', target: 'secret.example', at: 5 }] };
+  ctx.server.etag = '"3"';
+  let release;
+  const realFetch = ctx.server.fetch;
+  const gated = new Reporter({
+    fetch: async (url, init) => { if (url.endsWith('/settings')) await new Promise(r => { release = r; }); return realFetch(url, init); },
+    now: () => ctx.clock.now, ...ctx.stores, collectorVersion: '0.1.0', publicKeys: [PUBLIC_KEY, STANDBY_KEY], bundled: BUNDLED, isSiteUrl: () => true,
+  });
+  await gated.load();
+  const out = gated.sync(true);
+  await new Promise(r => setTimeout(r, 10));
+  await gated.disconnect();
+  release();
+  await out;
+  await gated.setEnabled(true);
+  check(S, 'a reply that arrives after Disconnect is not kept', !/secret\.example/.test(ctx.stores.state.value) && gated.getState().status === 'unpaired', ctx.stores.state.value);
+
+  // "Rejected" messages can only name a stored definition.
+  ctx = setup();
+  DEV = await pairUp(ctx);
+  const before = ctx.reporter.getState().configVersion;
+  let writes = 0;
+  const realSet = ctx.stores.state.set;
+  ctx.stores.state.set = async v => { writes++; return realSet(v); };
+  for (let i = 0; i < 5; i++) ctx.reporter.accept(JSON.stringify({ rr: 1, kind: 'rejected', ids: ['constructor', 'toString', '__proto__'] }), X_ORIGIN);
+  await new Promise(r => setTimeout(r, 10));
+  check(S, 'a "rejected" message naming built-in properties changes nothing', writes === 0 && ctx.reporter.getState().configVersion === before, `${writes} writes`);
+  ctx.stores.state.set = realSet;
+
+  // A clock that was ahead and then corrected doesn't freeze refreshing.
+  ctx = setup();
+  await ctx.reporter.load();
+  await ctx.reporter.setEnabled(true);
+  await ctx.reporter.pair('rot.test', 'ABCDE-12345');
+  ctx.clock.now += 400 * 86_400_000;
+  await ctx.reporter.sync(true);
+  ctx.clock.now -= 400 * 86_400_000;
+  ctx.server.settings = { version: 9, tombstones: [] };
+  ctx.server.etag = '"9"';
+  await ctx.reporter.sync();
+  check(S, 'settings still refresh after the phone\'s clock is set back', ctx.reporter.collectorConfig().settings.version === 9, JSON.stringify(ctx.reporter.collectorConfig().settings));
+  ctx.server.down = true;
+  ctx.clock.now += 400 * 86_400_000;
+  await ctx.reporter.sync(true);
+  ctx.clock.now -= 400 * 86_400_000;
+  ctx.server.down = false;
+  ctx.reporter.accept(message(visit('skew', { device_id: ctx.reporter.collectorConfig().deviceId })), X_ORIGIN);
+  await ctx.reporter.sync();
+  check(S, 'a wait set by a wrong clock doesn\'t hold sending for a year', ctx.server.received.some(r => r.id === 'skew'), JSON.stringify(ctx.server.received.map(r => r.id)));
+
+  // A failed write of waiting records is tried again.
+  ctx = setup();
+  DEV = await pairUp(ctx);
+  ctx.reporter.accept(message(visit('w1', { device_id: DEV })), X_ORIGIN);
+  const realRecordsSet = ctx.stores.records.set;
+  ctx.stores.records.set = async () => { throw new Error('disk full'); };
+  await ctx.reporter.saveRecords();
+  ctx.stores.records.set = realRecordsSet;
+  await ctx.reporter.saveRecords();
+  check(S, 'a failed write of waiting records is tried again', !!ctx.stores.records.value && ctx.stores.records.value.includes('w1'), String(ctx.stores.records.value));
+}
+
 function unitWords() {
   const S = 'wording';
   const ok = appFilters.isSiteUrl;
@@ -448,6 +609,7 @@ function unitWords() {
     unitBuffer();
     await unitClient();
     await unitReporter();
+    await unitReporterHardening();
   } catch (e) {
     check('report', 'suite crashed', false, e.stack);
   }
