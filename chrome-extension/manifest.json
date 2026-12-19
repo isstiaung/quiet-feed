@@ -4,7 +4,8 @@
   "version": "1.3.1",
   "description": "Removes reels, ads, suggestions, trends and other distractions from Instagram and X, with an optional daily time limit.",
   "permissions": [
-    "storage"
+    "storage",
+    "activeTab"
   ],
   "action": {
     "default_popup": "popup/popup.html",

@@ -34,6 +34,9 @@
  *   blockedMessage   Toast shown when a blocked page or link is stopped.
  *   features         Named behaviours implemented in injector.js.
  *   setting          One numeric option shown under the toggle.
+ *   group            optional. Where the filter sits in the settings list:
+ *                    'hide' (the default) for things taken off the page,
+ *                    'feed' for how the feed behaves, 'time' for limits.
  *   kind             optional. What the filter hides, when that is a feed
  *                    item, in the vocabulary shared with Rot Report (KINDS
  *                    below): 'ad', 'reel', 'suggested_post' and so on.
@@ -59,6 +62,13 @@
   const KINDS = ['post', 'reply', 'quote', 'repost', 'suggested_post', 'suggested_account',
     'ad', 'reel', 'story', 'video', 'link', 'job', 'comment', 'other'];
 
+  // Sections of the settings list, in the order they are shown.
+  const GROUPS = [
+    { id: 'hide', label: 'Hide' },
+    { id: 'feed', label: 'Your feed' },
+    { id: 'time', label: 'Time' },
+  ];
+
   const SITES = [];
   const FILTERS = [];
   const rank = id => SITES.findIndex(site => site.id === id);
@@ -73,7 +83,10 @@
       if (filter.kind && KINDS.indexOf(filter.kind) < 0) {
         throw new Error('filter ' + filter.id + ' has an unknown kind: ' + filter.kind);
       }
-      FILTERS.push(Object.assign({}, filter, { site: site.id }));
+      if (filter.group && !GROUPS.some(g => g.id === filter.group)) {
+        throw new Error('filter ' + filter.id + ' has an unknown group: ' + filter.group);
+      }
+      FILTERS.push(Object.assign({ group: 'hide' }, filter, { site: site.id }));
     }
     // Filters stay grouped by site, in site order.
     FILTERS.sort((a, b) => rank(a.site) - rank(b.site));
@@ -132,12 +145,12 @@
   // Export for Node (sync script), Metro (mobile app), extension pages,
   // service workers and WebViews.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { FILTERS, SITES, KINDS, siteForHost, resolveEnabled, resolveSettings };
+    module.exports = { FILTERS, SITES, KINDS, GROUPS, siteForHost, resolveEnabled, resolveSettings };
   }
   if (root) {
     root.__QUIET_FEED = { defineSite, defineHooks };
     root.__INSTA_FILTERS = FILTERS;
-    root.__INSTA_FILTER_STATE = { resolveEnabled, resolveSettings, siteForHost, SITES };
+    root.__INSTA_FILTER_STATE = { resolveEnabled, resolveSettings, siteForHost, SITES, GROUPS };
   }
 })(typeof globalThis !== 'undefined' ? globalThis
   : typeof self !== 'undefined' ? self

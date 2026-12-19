@@ -59,8 +59,11 @@ Time.
 | Daily Time Limit | A separate daily limit for X, with its own minutes. |
 | One at a Time | Off to start. Shows one post per screen on your home timeline. Skip moves on; Save presses the post's own bookmark where X shows one, then moves on. |
 
-The extension's popup shows what is happening on the open tab: how many
-things each filter is hiding, and how much of today's time is used.
+The extension's popup shows the settings for the site you are on (a switch
+at the top changes site), how many things each filter is hiding on the open
+tab, and how much of today's time is used. "Turn all off" and "Back to
+defaults" change only the site that is showing. If a tab was open before the
+extension was installed or updated, the popup says to reload it.
 
 Blocked pages are stopped by URL, so they keep working when a site changes
 its page layout. Everything else hides page elements, which can break when a
@@ -148,8 +151,10 @@ Out of the box nothing is collected or sent anywhere. The project has no
 servers and no analytics, and the extension makes no network requests of its
 own.
 
-- The extension asks only for the `storage` permission and runs only on
-  instagram.com, x.com and twitter.com. Your filter choices sync through your
+- The extension asks for two permissions: `storage`, for your choices, and
+  `activeTab`, which tells the popup the address of the tab you opened it on
+  (so it can show that site's settings) and nothing about any other tab. It
+  runs only on instagram.com, x.com and twitter.com. Your filter choices sync through your
   browser account.
 - The app stores your choices on the device.
 - Daily usage is kept in each site's own local storage on your device, so the

@@ -74,8 +74,32 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     const rows = await popup.$$eval('.filter-row', els => els.length);
     check('popup lists every filter', rows === filterCount, `rows=${rows}`);
     check('popup has minutes picker', !!(await popup.$('.filter-setting select')), 'no select');
-    const headings = await popup.$$eval('.site-heading', els => els.map(e => e.textContent));
-    check('popup groups filters by site', headings.join(',') === 'Instagram,X', headings.join(','));
+    const siteTabs = await popup.$$eval('.site-tab', els => els.map(e => e.textContent + ':' + e.getAttribute('aria-selected')));
+    check('popup has a switch between the sites, on the first one away from both', siteTabs.join(',') === 'Instagram:true,X:false', siteTabs.join(','));
+    const visible = () => popup.$$eval('.filter-row', els => els.filter(e => e.offsetParent).map(e => e.querySelector('input').getAttribute('aria-label')));
+    const igRows = await visible();
+    check('popup shows one site\'s filters at a time', igRows.includes('Reels') && !igRows.includes('Trends'), igRows.join(','));
+    const sections = await popup.$$eval('#panel-instagram .group', els => els.map(e => e.querySelector('.group-heading').textContent + ':' + e.querySelectorAll('.filter-row').length));
+    check('popup sorts filters into Hide, Your feed and Time', /^Hide:\d+,Your feed:3,Time:1$/.test(sections.join(',')), sections.join(','));
+
+    // The two buttons act on the site that is showing, and only on it.
+    const read = () => worker.evaluate(() => new Promise(r => chrome.storage.sync.get(['enabledFilters', 'filterSettings'], r)));
+    await popup.click('#tab-x');
+    const xRows = await visible();
+    check('the switch changes site', xRows.includes('Trends') && !xRows.includes('Reels'), xRows.join(','));
+    check('Back to defaults is off when nothing was changed', await popup.$eval('#defaults', el => el.disabled), 'enabled');
+    await popup.click('#all-off');
+    await popup.waitForTimeout(300);
+    let saved = (await read()).enabledFilters;
+    check('Turn all off switches off the shown site only', saved.xAds === false && saved.xTrends === false && saved.ads === true && saved.reels === true, JSON.stringify(saved));
+    await popup.click('#defaults');
+    await popup.waitForTimeout(300);
+    saved = (await read()).enabledFilters;
+    check('Back to defaults restores the shown site', saved.xAds === true && saved.xPagedFeed === false && await popup.$eval('#all-off', el => !el.disabled), JSON.stringify(saved));
+    await popup.reload();
+    await popup.waitForTimeout(300);
+    check('popup reopens on the site looked at last', (await visible()).includes('Trends'), 'not X');
+    await popup.click('#tab-instagram');
     await popup.screenshot({ path: path.join(OUT, 'popup.png'), fullPage: true });
 
     // Turning Ads off in the popup updates the open Instagram tab live
@@ -91,8 +115,18 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     check('popup toggle hides ads again', (await hidden(page, '#post-sponsored')) === true, 'visible');
 
     // Popup shows what the engine is doing on a tab
-    check('popup shows no status off the sites', await popup.$eval('#status', el => el.hidden) &&
-      await popup.$eval('#copy-report', el => getComputedStyle(el).display === 'none'), 'status visible');
+    const idle = await popup.$eval('#status', el => el.textContent);
+    check('popup off the sites says where to look', idle.startsWith('Instagram settings') &&
+      await popup.$eval('#copy-report', el => getComputedStyle(el).display === 'none'), idle);
+    // A tab on the site that was open before the extension was installed
+    // gives no answer: the popup says to reload it.
+    const stale = await context.newPage();
+    await stale.goto(`chrome-extension://${extId}/popup/popup.html?tab=99999999&url=${encodeURIComponent('https://x.com/home')}`);
+    await stale.waitForTimeout(400);
+    const staleText = await stale.$eval('#status', el => el.textContent);
+    check('popup says to reload a tab the engine isn\'t running in', staleText.startsWith('Reload this tab') &&
+      await stale.$eval('#tab-x', el => el.getAttribute('aria-selected') === 'true'), staleText);
+    await stale.close();
     const tabId = await worker.evaluate(async () => {
       for (const tab of await chrome.tabs.query({})) {
         const reply = await chrome.tabs.sendMessage(tab.id, { type: 'quiet-feed:inspect' }).catch(() => null);
@@ -106,7 +140,7 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     await status.goto(`chrome-extension://${extId}/popup/popup.html?tab=${tabId}`);
     await status.waitForTimeout(400);
     const statusText = await status.$eval('#status', el => (el.hidden ? '' : Array.from(el.children, c => c.textContent).join(' | ')));
-    check('popup status names the site and counts', /^Instagram · \d+ things hidden on this page \| \d+ of 30 minutes used today$/.test(statusText), statusText);
+    check('popup status names the site and counts', /^\d+ things hidden on this page \| \d+ of 30 minutes used today \|\s*$/.test(statusText), statusText);
     const fits = await status.evaluate(() => {
       const foot = document.querySelector('footer').getBoundingClientRect();
       const list = document.getElementById('filters-list');
@@ -121,6 +155,16 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     check('popup shows a count beside Ads', adsCount === '2 hidden', adsCount);
     const xCount = await status.$eval('input[aria-label="Trends"]', el => el.closest('.filter-row').querySelector('.filter-count').hidden);
     check('popup shows no counts for the other site', xCount === true, 'count visible');
+    const steady = await status.evaluate(async () => {
+      const top = () => Math.round(document.getElementById('filters-list').getBoundingClientRect().top);
+      const before = top();
+      document.getElementById('tab-x').click();
+      const other = top();
+      const text = document.getElementById('status').textContent;
+      document.getElementById('tab-instagram').click();
+      return { before, other, after: top(), text };
+    });
+    check('the list stays put when the site is switched, and the other site shows no counts', steady.before === steady.other && steady.other === steady.after && steady.text.startsWith('X settings'), JSON.stringify(steady));
     await (await status.$('input[aria-label="Ads"]')).evaluate(el => el.click());
     await status.waitForTimeout(900);
     check('popup count clears when the filter is turned off', await status.$eval('input[aria-label="Ads"]',
@@ -171,10 +215,14 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     await xPopup.setViewportSize({ width: 340, height: 640 });
     await xPopup.goto(`chrome-extension://${extId}/popup/popup.html?tab=${xTabId}`);
     await xPopup.waitForTimeout(400);
-    const xHeadings = await xPopup.$$eval('.site-heading', els => els.map(e => e.textContent));
-    check('popup lists the open site first', xHeadings.join(',') === 'X,Instagram', xHeadings.join(','));
-    const xStatus = await xPopup.$eval('#status', el => el.textContent);
-    check('popup status names X', xStatus.startsWith('X · '), xStatus);
+    const xOpen = await xPopup.evaluate(() => ({
+      tab: document.querySelector('.site-tab[aria-selected="true"]').textContent,
+      x: !document.getElementById('panel-x').hidden,
+      ig: document.getElementById('panel-instagram').hidden,
+      status: document.getElementById('status').textContent,
+    }));
+    check('popup opens on the site the tab is on', xOpen.tab === 'X' && xOpen.x && xOpen.ig, JSON.stringify(xOpen));
+    check('popup status counts what is hidden on X', /^\d+ things? hidden on this page/.test(xOpen.status), xOpen.status);
     await xPopup.close();
 
     check('no page errors', errors.length === 0, errors.join(' | '));
