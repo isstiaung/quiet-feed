@@ -65,10 +65,12 @@
     // itself (see layoutList below), with no data-testid in it. Shown when a
     // test sets window.__listTimeline before the page loads.
     homeList: `
+      <header id="x-header" style="position: sticky; top: 0; height: 53px; background: #fff; z-index: 2;">
       <div role="tablist" id="x-tabs">
         <button role="tab" type="button" aria-selected="true" data-pinned-timeline="for-you" id="x-tab-foryou"><span><span aria-hidden="true">For you</span><span><span>For you</span></span></span><span aria-hidden="true"></span></button>
         <button role="tab" type="button" aria-selected="false" data-pinned-timeline="following" id="x-tab-following"><span><span aria-hidden="true">Following<span><svg width="8" height="8"></svg></span></span><span><span>Following</span></span></span><span aria-hidden="true"></span></button>
       </div>
+      </header>
       <form id="x-compose"><textarea aria-label="What's happening?"></textarea></form>
       <section><h2>Your Home Timeline</h2>
         <!-- X keeps the list inside a box that cuts off what spills out of it. -->
