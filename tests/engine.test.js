@@ -119,6 +119,13 @@ async function suiteMobileBridge(browser, tag) {
   check(S, 'Settings shows the count for the open page', !!card && card.tone !== 'idle' && card.number === String(truth.total) && /hidden on this page/.test(card.main), JSON.stringify(card));
   const shared = state ? JSON.parse(view.diagnosticsText('9.9.9', state)) : {};
   check(S, 'diagnostics carry the version and the engine\'s whole snapshot', shared.quietFeed === '9.9.9' && !!shared.state && shared.state.site === 'instagram' && shared.state.engine === 'running' && typeof shared.state.path === 'string', JSON.stringify(shared).slice(0, 200));
+  check(S, 'with no reporting, diagnostics say nothing about it, and no save has been pressed', shared.report === null && shared.state.lastSave === null, JSON.stringify([shared.report, shared.state.lastSave]));
+  // With reporting on, the page adds what its collector sees.
+  await page.evaluate(() => { window.__posted = []; });
+  await page.evaluate(buildStateScript('({ running: true, posts: 4, site: "instagram", deep: { deeper: { gone: 1 } }, long: "' + 'z'.repeat(400) + '" })'));
+  const withReport = view.readState((await page.evaluate(() => window.__posted))[0] || '', 'instagram');
+  check(S, 'diagnostics carry a trimmed summary of reporting on the page', !!withReport && withReport.report.running === true && withReport.report.posts === 4
+    && withReport.report.deep.deeper === null && withReport.report.long.length <= 201 && JSON.parse(view.diagnosticsText('1', withReport)).report.posts === 4, JSON.stringify(withReport && withReport.report).slice(0, 200));
 
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();

@@ -102,6 +102,8 @@ export class Reporter {
   private generation = 0;
   private snapshot: ReportState | null = null;
   private loading: Promise<void> | null = null;
+  /** Saves that have already started a send of their own. */
+  private savesSent = new Set<string>();
 
   constructor(private deps: ReporterDeps) {
     this.p = this.blank();
@@ -352,6 +354,17 @@ export class Reporter {
     if (record.type === 'visit' && record.source !== SOURCE) return false;
     const kept = this.buffer.add(record, this.tombstones());
     if (kept) this.changed();
+    // A saved post is something you look for on the dashboard straight
+    // away, so it is sent now instead of at the next round. Later copies of
+    // the same save don't start another send.
+    if (kept && record.type === 'item' && typeof record.saved_at === 'number') {
+      const mark = String(record.id) + ':' + record.saved_at;
+      if (!this.savesSent.has(mark)) {
+        if (this.savesSent.size >= 200) this.savesSent.clear();
+        this.savesSent.add(mark);
+        void this.sync().catch(() => undefined);
+      }
+    }
     return kept;
   }
 

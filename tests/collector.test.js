@@ -110,10 +110,29 @@ async function suiteX(browser, tag) {
     const yes = await saver({ id: '42', url: 'https://x.com/someone/status/42' });
     window.__keeps = false;
     const no = await saver({ id: '42', url: 'https://x.com/someone/status/42' });
-    return { yes, no, kept: window.__kept };
+    const noteNo = window.__QF_RR_SAVE;
+    // The same, with the post's element: the collector knows it under its own id.
+    const el = document.querySelector('[data-testid="cellInnerDiv"]:has(article)');
+    await saver({ id: 'not-its-id', url: 'https://x.com/someone/status/42', el });
+    const noteOther = window.__QF_RR_SAVE;
+    // A post the collector hasn't noticed yet: it looks at the page again
+    // when asked, and the save is offered a second time.
+    let looks = 0, asks = 0;
+    const realFlush = window.__QF_RR.flush;
+    window.__QF_RR.flush = reason => { looks++; window.__keeps = true; };
+    const realSave = window.__QF_RR.recordSave;
+    window.__QF_RR.recordSave = post => { asks++; return realSave(post); };
+    const late = await saver({ id: '43', url: 'https://x.com/someone/status/43' });
+    window.__QF_RR.flush = realFlush;
+    window.__QF_RR.recordSave = realSave;
+    return { yes, no, late, looks, asks, kept: window.__kept, noteNo, noteOther, noteLate: window.__QF_RR_SAVE };
   });
   check(S, 'a saved post reaches the collector with its id, address and time, and its answer comes back',
-    !!offered && offered.yes === true && offered.no === false && offered.kept.item_id === '42' && offered.kept.url === 'https://x.com/someone/status/42' && typeof offered.kept.at === 'number', JSON.stringify(offered));
+    !!offered && offered.yes === true && offered.no === 'declined' && offered.kept.item_id === '43' && offered.kept.url === 'https://x.com/someone/status/43' && typeof offered.kept.at === 'number', JSON.stringify(offered));
+  check(S, 'a post the collector does not know yet is offered again after it looks at the page', !!offered && offered.late === true && offered.looks === 1 && offered.asks === 2, JSON.stringify(offered));
+  // This page is a private one by now, where the collector records nothing.
+  check(S, 'why the collector turned a save down is kept as one word for diagnostics',
+    !!offered && offered.noteNo === 'page-excluded' && offered.noteOther === 'page-excluded' && offered.noteLate === 'kept-on-second-look', JSON.stringify(offered));
   await page.evaluate(bridge.buildCollectorStopScript());
   const afterStop = await page.evaluate(async () => {
     const savers = window.__savers;
@@ -121,6 +140,8 @@ async function suiteX(browser, tag) {
     return { last: savers[savers.length - 1], old: typeof old === 'function' ? await old({ id: '42', url: 'https://x.com/someone/status/42' }) : 'none' };
   });
   check(S, 'stopping the collector ends saves to it', afterStop.last === null && afterStop.old === false, JSON.stringify(afterStop));
+  const gone = await page.evaluate(bridge.collectorSummaryExpr());
+  check(S, 'diagnostics say no collector runs once it is stopped', !!gone && gone.running === false && Object.keys(gone).length === 1 && (await page.evaluate(() => typeof window.__QF_RR_SAVE)) === 'undefined', JSON.stringify(gone));
   await page.evaluate(() => { delete window.__INSTA_INJECTOR; });
   const stopped = await page.evaluate(() => typeof window.__QF_RR);
   const n = (await page.evaluate(() => window.__sent)).length;
@@ -157,6 +178,37 @@ async function suitePaged(browser, tag) {
   check(S, 'the save goes to Rot Report with its address and time, and the site\'s bookmark is not pressed',
     /^https:\/\/x\.com\/[^/]+\/status\/1$/.test(one.url || '') && typeof one.saved_at === 'number' && Math.abs(one.saved_at - pressedAt) < 5000 && onSite.presses === 0 && onSite.mark === 0,
     JSON.stringify({ url: one.url, saved_at: one.saved_at, onSite }));
+  // What "Share diagnostics" says about reporting on this page: states and
+  // a count, nothing from the posts.
+  const summary = await page.evaluate(`({ report: ${bridge.collectorSummaryExpr()}, last: window.__INSTA_INJECTOR.inspect().lastSave })`);
+  const told = JSON.stringify(summary.report);
+  check(S, 'diagnostics say what the collector sees on the page, and how the last save went',
+    summary.report.running === true && summary.report.site === 'x' && summary.report.visit === true && summary.report.excluded === false && summary.report.postsSeen > 0
+    && summary.last.host === 'kept' && summary.last.site === 'not-tried' && summary.report.lastSave === 'kept', JSON.stringify(summary));
+  check(S, 'the diagnostics carry no post, author or address', !/status|https?:|@/.test(told) && told.length < 400, told);
+  // On a page it is recording, the collector is asked which post an element
+  // belongs to, and the save is recorded under its id. Something that is no
+  // post to it is turned down, and the reason is kept.
+  const reasons = await page.evaluate(async script => {
+    const inj = window.__INSTA_INJECTOR;
+    const real = inj.setSaver;
+    let saver = null;
+    inj.setSaver = fn => { saver = fn; };
+    (0, eval)(script);
+    inj.setSaver = real;
+    const el = document.querySelector('[data-testid="cellInnerDiv"]:has(article)');
+    const out = {};
+    out.own = (window.__QF_RR.itemFor(el) || {}).platform_item_id;
+    out.other = await saver({ id: 'not-its-id', url: 'https://x.com/someone/status/42', el });
+    out.otherNote = window.__QF_RR_SAVE;
+    out.none = await saver({ id: 'not-its-id', url: 'https://x.com/someone/status/42', el: document.body });
+    out.noneNote = window.__QF_RR_SAVE;
+    return out;
+  }, bridge.buildCollectorScript(CONFIG, true));
+  check(S, 'a save is recorded under the collector\'s own id for the post, whatever id the engine read',
+    reasons.other === true && typeof reasons.own === 'string' && reasons.own !== 'not-its-id' && /^kept(-on-second-look)?-under-collector-id$/.test(reasons.otherNote), JSON.stringify(reasons));
+  check(S, 'a save of something the collector has no post for is turned down, with the reason kept',
+    reasons.none === 'declined' && reasons.noneNote === 'not-a-post-to-collector', JSON.stringify(reasons));
   // Stopped, the collector keeps nothing: Save goes back to the site.
   await page.evaluate(bridge.buildCollectorStopScript());
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById('x-bookmark').setAttribute('data-testid', 'bookmark'); window.scrollTo(0, 0); });

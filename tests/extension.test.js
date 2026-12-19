@@ -264,10 +264,11 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
         mark: document.getElementById('cell-normal').getAttribute('data-ind-action'),
         presses: window.__saves || 0,
         written: document.querySelectorAll('[data-ind-item-url], [data-rotreport]').length,
+        toast: (document.querySelector('[data-ind-ui="toast"]') || {}).textContent || '',
       }));
     };
     const alone = await saveOnX();
-    check('without Rot Report, Save presses the site\'s bookmark', alone.mark === 'save' && alone.presses === 1, JSON.stringify(alone));
+    check('without Rot Report, Save presses the site\'s bookmark and says nothing of Rot Report', alone.mark === 'save' && alone.presses === 1 && !/Rot Report/.test(alone.toast), JSON.stringify(alone));
     // Rot Report answers that it kept the post.
     const stubbed = await worker.evaluate(() => {
       self.__sent = [];
@@ -290,7 +291,12 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     check('nothing about the save is written on the page', keptByRot.written === 0, String(keptByRot.written));
     await worker.evaluate(() => { self.__sent = []; self.__reply = { ok: false, reason: 'unpaired' }; });
     const refusedByRot = await saveOnX();
-    check('when Rot Report does not keep the post, Save presses the site\'s bookmark', refusedByRot.mark === 'save' && refusedByRot.presses === 1 && (await worker.evaluate(() => self.__sent.length)) === 1, JSON.stringify(refusedByRot));
+    check('when Rot Report is not set up, Save presses the site\'s bookmark and says nothing of Rot Report', refusedByRot.mark === 'save' && refusedByRot.presses === 1 && !/not in Rot Report/.test(refusedByRot.toast) && (await worker.evaluate(() => self.__sent.length)) === 1, JSON.stringify(refusedByRot));
+    // Rot Report is recording but couldn't take this post: the save still
+    // goes to the site, and you are told it did.
+    await worker.evaluate(() => { self.__sent = []; self.__reply = { ok: false, reason: 'unknown_item' }; });
+    const declinedByRot = await saveOnX();
+    check('when Rot Report is recording but can\'t take the post, Save presses the bookmark and says so', declinedByRot.mark === 'save' && declinedByRot.presses === 1 && /not in Rot Report/.test(declinedByRot.toast), JSON.stringify(declinedByRot));
 
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {

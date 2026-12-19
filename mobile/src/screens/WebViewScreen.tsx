@@ -28,6 +28,7 @@ import {
   buildCollectorScript,
   buildCollectorStopScript,
   buildCollectorUpdateScript,
+  collectorSummaryExpr,
 } from '../utils/report/collectorBridge';
 import type { CollectorConfig, Reporter } from '../utils/report/reporter';
 import { useStyles } from '../theme';
@@ -242,7 +243,7 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
   // As Settings opens, each loaded page is asked what it is doing, for the
   // counts Settings shows.
   useEffect(() => {
-    if (covered) webViewRef.current?.injectJavaScript(buildStateScript());
+    if (covered) webViewRef.current?.injectJavaScript(buildStateScript(collectorSummaryExpr()));
   }, [covered]);
 
   // A page sends two kinds of message: its answer to the question above,

@@ -443,6 +443,9 @@
   // page for it.
   let saver = null;
   let saving = null;
+  // What the last press of Save came to, for inspect(): what the host
+  // answered, and what was done with the site's own save control.
+  let lastSave = null;
   const SAVER_WAIT_MS = 3000;
   function setSaver(fn) {
     saver = typeof fn === 'function' ? fn : null;
@@ -465,48 +468,71 @@
   }
 
   // Presses the site's own save control on a post, exactly as your finger
-  // would. A post that is already saved on the site is left saved. False
-  // when the post has no such control.
+  // would, and says what it found: `already-saved` (left saved), `pressed`,
+  // or `no-control` when the post has none.
   function pressSiteSave(item, paged) {
-    if (paged.saved && safe(() => item.querySelector(paged.saved))) return true;
+    if (paged.saved && safe(() => item.querySelector(paged.saved))) return 'already-saved';
     const control = paged.save ? safe(() => item.querySelector(paged.save)) : null;
-    if (!control) {
-      showToast('Couldn\'t find Save on this post');
-      return false;
-    }
+    if (!control) return 'no-control';
     const button = control.closest('button, [role="button"], a') || control;
     // A click made here is not a trusted one, so the engine's own click
     // handler doesn't read it as you opening the post.
     button.click();
-    return true;
+    return 'pressed';
   }
 
   // Where a save goes. With a host that keeps saves, the post is offered to
   // it first, and the site's own save control is not pressed if the host
-  // says it kept the post. If the host says no, fails, or hasn't answered
-  // in three seconds, Save presses the site's control, so a save is never
-  // lost. Without such a host Save presses the site's control at once.
+  // says it kept the post (`true`). If the host says no, fails, or hasn't
+  // answered in three seconds, Save presses the site's control, so a save is
+  // never lost. A host that is keeping saves but couldn't take this one
+  // answers `'declined'`, and then you are told where the save went instead.
+  // Without such a host Save presses the site's control at once. Every press
+  // ends in something you can see, and in `lastSave`.
   function saveItem() {
+    let reached = false;
     actOnItem('save', item => {
+      reached = true;
       const paged = plan.paged;
       const ref = saver ? itemRef(item) : null;
-      if (!ref) return pressSiteSave(item, paged);
+      if (!ref) {
+        const site = pressSiteSave(item, paged);
+        lastSave = { host: saver ? 'no-address' : 'none', site: site };
+        if (site === 'no-control') showToast('Couldn\'t find Save on this post');
+        return site !== 'no-control';
+      }
       if (saving) return false;
       saving = item;
+      lastSave = { host: 'asked', site: 'not-tried' };
       let timer = null;
-      const done = kept => {
+      const done = answer => {
         if (saving !== item) return;
         saving = null;
         clearTimeout(timer);
-        if (kept) showToast('Saved to Rot Report');
-        else if (!item.isConnected || !pressSiteSave(item, paged)) return;
+        if (answer === 'kept') {
+          lastSave = { host: 'kept', site: 'not-tried' };
+          showToast('Saved to Rot Report');
+        } else {
+          const site = item.isConnected ? pressSiteSave(item, paged) : 'post-gone';
+          lastSave = { host: answer, site: site };
+          if (site === 'post-gone') return showToast('Couldn\'t save this post');
+          if (site === 'no-control') {
+            return showToast(answer === 'declined' ? 'Couldn\'t save this post to Rot Report' : 'Couldn\'t find Save on this post');
+          }
+          if (answer === 'declined') showToast('Saved on the site, not in Rot Report');
+        }
         if (pagedOn() && item.isConnected) moveOn(item, 'save');
       };
-      timer = setTimeout(() => done(false), SAVER_WAIT_MS);
+      timer = setTimeout(() => done('timeout'), SAVER_WAIT_MS);
       const ask = saver;
-      Promise.resolve().then(() => ask(ref)).then(kept => done(kept === true), () => done(false));
+      // The post's element goes along for a host that lives in the page.
+      Promise.resolve().then(() => ask({ url: ref.url, id: ref.id, el: item })).then(
+        kept => done(kept === true ? 'kept' : kept === 'declined' ? 'declined' : 'absent'),
+        () => done('failed'));
       return false;
     });
+    // Nothing was on screen to save (or the feed isn't paged right now).
+    if (!reached && !saving) lastSave = { host: 'not-asked', site: 'no-post' };
   }
 
   function pagedButton(label, name, right, describe, onPress) {
@@ -1756,6 +1782,7 @@
       redirectedFrom,
       feedMode: filters.length && pagedOn() ? 'paged' : 'normal',
       saveTo: saver ? 'host' : 'site',
+      lastSave: lastSave ? { host: lastSave.host, site: lastSave.site } : null,
       usageKept: usageStore ? 'host' : 'page',
       hiddenTotal,
       filters: filterStates,

@@ -69,7 +69,9 @@ The app's Settings screen (the gear at the top right) works the same way: it
 opens on the site you were looking at, with the same sections, the count of
 things hidden on the open page, and today's time. "Share diagnostics" hands
 what Quiet Feed is doing on that page to whichever app you pick, for
-reporting a problem.
+reporting a problem. With reporting on, it adds whether reporting is running
+on that page, how many posts it sees and how the last Save went, and never
+anything from the posts themselves.
 
 Blocked pages are stopped by URL, so they keep working when a site changes
 its page layout. Everything else hides page elements, which can break when a
@@ -200,7 +202,8 @@ How it is kept safe:
   storage. It can only send; it can't read anything back from your server.
   The code that runs inside the sites' pages is never given it.
 - Only https addresses are accepted.
-- Records are sent while the app is open, and by a background job about
+- Records are sent every five minutes while the app is open (a post you
+  save is sent at once), and by a background job about
   every 30 minutes while there is something to do. The job exists only while
   reporting is on and paired.
 - Switching off deletes whatever was still waiting to be sent. Disconnect
