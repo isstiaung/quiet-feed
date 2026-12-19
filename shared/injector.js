@@ -49,6 +49,9 @@
   // The address of a saved post, for Rot Report to keep as its link.
   const UNCLIP_ATTR = 'data-ind-unclip';
   const FEED_TOP_VAR = '--ind-feed-top';
+  // Kept under each paged item's content: the buttons' height, the room
+  // they keep above the bottom of the screen, and a little around them.
+  const BUTTONS_ROOM = 176;
   const NARROW_QUERY = '(max-width: 767px)';
   const GESTURE_WINDOW_MS = 3000;
   const MAX_TEXT_LENGTH = 80;
@@ -265,8 +268,11 @@
     const bar = 'var(' + FEED_TOP_VAR + ', 0px)';
     return on + ' { scroll-snap-type: y mandatory !important; scroll-padding-top: ' + bar + ' !important; }\n' +
       item + ' { scroll-snap-align: start !important; scroll-snap-stop: always !important; }\n' +
+      // Room is kept under each item's content for the Skip and Save buttons
+      // (see placeButtons), so that at the end of a post taller than the
+      // screen they rest below the post and not on it.
       tall + ' { min-height: calc(100vh - ' + bar + ') !important; min-height: calc(100dvh - ' + bar + ') !important; ' +
-      'box-sizing: border-box !important; }\n' +
+      'box-sizing: border-box !important; padding-bottom: ' + BUTTONS_ROOM + 'px !important; }\n' +
       // Lower case: that direction was hidden, and is clipped. Upper case: it
       // was left to itself, and is opened so the box is no scrolling box.
       on + ' [' + UNCLIP_ATTR + '^="x"] { overflow-x: clip !important; }\n' +
@@ -346,21 +352,50 @@
     return Math.max.apply(null, parts.map(part => part.getBoundingClientRect().bottom));
   }
 
+  // A bar the site keeps over the bottom of the screen (a phone layout's row
+  // of tabs) covers whatever is behind it. Its height is measured so the
+  // buttons rest above it, not on it.
+  let feedBottomPx = 0;
+  let feedBottomMeasuredAt = 0;
+  function measureFeedBottom() {
+    if (!pagedOn() || limitShown) return;
+    const now = Date.now();
+    if (now - feedBottomMeasuredAt < 400) return;
+    feedBottomMeasuredAt = now;
+    let px = 0;
+    let p = safe(() => document.elementFromPoint(root.innerWidth / 2, root.innerHeight - 3));
+    for (; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (p.hasAttribute(UI_ATTR)) break;
+      const position = getComputedStyle(p).position;
+      if (position !== 'fixed' && position !== 'sticky') continue;
+      const bar = p.getBoundingClientRect();
+      if (bar.bottom >= root.innerHeight - 2 && bar.top >= root.innerHeight * 0.7) px = Math.round(root.innerHeight - bar.top);
+      break;
+    }
+    feedBottomPx = px;
+  }
+
   // Skip and Save sit just under the post on screen, at its right edge.
-  // When the post is taller than the screen they stay near the bottom of it.
+  // When the post is taller than the screen they stay near the bottom of
+  // the screen, clear of a bar the site keeps there, and never on the post's
+  // own save control: if they would cover it they go just above it. Scroll
+  // to the end of such a post and they rest below it, in the room every
+  // item keeps for them (BUTTONS_ROOM).
   const BUTTONS_LOWEST = 88;
   const BUTTON_GAP = 12;
   function placeButtons() {
     if (!skipEl) return;
+    measureFeedBottom();
     const height = skipEl.offsetHeight || 40;
-    const lowest = root.innerHeight - BUTTONS_LOWEST - height;
+    const lowest = root.innerHeight - Math.max(BUTTONS_LOWEST, feedBottomPx + 12) - height;
     let top = lowest;
     let right = 16;
+    let under = lowest;
     const current = pagedOn() ? currentItem(pagedItems()) : null;
     if (current) {
       const rect = current.getBoundingClientRect();
       const tall = plan.paged.stretch ? safe(() => current.querySelector(':scope ' + plan.paged.stretch)) : null;
-      const under = contentBottom(tall || current, 0) + 8;
+      under = contentBottom(tall || current, 0) + 8;
       top = Math.max(feedTopPx + 8, Math.min(under, lowest));
       right = Math.max(16, Math.round(root.innerWidth - rect.right) + 16);
     }
@@ -370,6 +405,17 @@
       const rect = current.getBoundingClientRect();
       const room = root.innerWidth - Math.max(0, rect.left) - 8 - pair;
       right = Math.max(8, Math.min(right, room));
+    }
+    // Held over the post (it runs on below them): keep off its save control.
+    if (current && top < under) {
+      const paged = plan.paged;
+      const own = [paged.save, paged.saved].filter(Boolean).join(', ');
+      const control = own ? safe(() => current.querySelector(own)) : null;
+      const box = control ? (control.closest('button, [role="button"], a') || control).getBoundingClientRect() : null;
+      const left = root.innerWidth - right - pair;
+      if (box && box.height > 0 && box.bottom > top - 6 && box.top < top + height + 6 && box.right > left - 6) {
+        top = Math.max(feedTopPx + 8, box.top - height - 10);
+      }
     }
     const shift = (skipEl.offsetWidth || 72) + BUTTON_GAP;
     for (const [el, offset] of [[skipEl, 0], [saveEl, shift]]) {
@@ -1510,7 +1556,7 @@
   }
 
   function onResize() {
-    if (skipEl) { feedTopMeasuredAt = 0; measureFeedTop(); placeButtons(); }
+    if (skipEl) { feedTopMeasuredAt = 0; feedBottomMeasuredAt = 0; measureFeedTop(); placeButtons(); }
     if (!plan.hasMediaCss) return;
     const narrow = isNarrow();
     if (narrow === lastNarrow) return;
