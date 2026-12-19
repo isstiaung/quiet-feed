@@ -184,12 +184,24 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     await popup.waitForTimeout(300);
     const after = await worker.evaluate(() => new Promise(r => chrome.storage.sync.get('filterSettings', r)));
     check('minutes picker saves', after.filterSettings.dailyLimitMinutes === 15, JSON.stringify(after));
-    await page.evaluate(() => {
+    // Today's count is kept by the extension, out of the site's reach: the
+    // page finds nothing in its own storage, and can't run the count up.
+    const dateToday = await page.evaluate(() => {
       const d = new Date();
       const pad = n => (n < 10 ? '0' : '') + n;
-      const date = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-      localStorage.setItem('ind-usage-v1', JSON.stringify({ date, seconds: 16 * 60, extraMinutes: 0 }));
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
     });
+    await page.waitForTimeout(1500);
+    const kept = await worker.evaluate(() => new Promise(r => chrome.storage.local.get('usage:instagram', r)));
+    const inPage = await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('ind-usage')));
+    check('the count for the limit is kept by the extension, not in the site\'s storage',
+      typeof kept['usage:instagram'] === 'string' && JSON.parse(kept['usage:instagram']).date === dateToday && inPage.length === 0, JSON.stringify({ kept, inPage }));
+    await page.evaluate(date => localStorage.setItem('ind-usage-v1', JSON.stringify({ date, seconds: 99999, extraMinutes: 0 })), dateToday);
+    await page.reload();
+    await page.waitForTimeout(800);
+    const forged = await page.evaluate(() => ({ overlay: !!document.querySelector('[data-ind-ui="limit"]'), left: localStorage.getItem('ind-usage-v1') }));
+    check('a page that writes its own count can\'t trip the limit', forged.overlay === false && forged.left === null, JSON.stringify(forged));
+    await worker.evaluate(date => new Promise(r => chrome.storage.local.set({ 'usage:instagram': JSON.stringify({ date, seconds: 16 * 60, extraMinutes: 0 }) }, r)), dateToday);
     await page.reload();
     await page.waitForTimeout(800);
     check('overlay uses popup minutes', !!(await page.$('[data-ind-ui="limit"]')), 'no overlay');

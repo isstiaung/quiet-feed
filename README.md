@@ -157,8 +157,9 @@ own.
   runs only on instagram.com, x.com and twitter.com. Your filter choices sync through your
   browser account.
 - The app stores your choices on the device.
-- Daily usage is kept in each site's own local storage on your device, so the
-  time limit works without any extra permissions.
+- Today's count for the daily limit stays on your device. The extension
+  keeps it in its own storage, where the site can't read or change it. The
+  app keeps it in the site's local storage inside the app.
 
 ### Reporting to your own Rot Report server (Android app, off by default)
 

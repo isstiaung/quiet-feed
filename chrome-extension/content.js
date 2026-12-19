@@ -18,9 +18,37 @@
 
   const KEYS = ['enabledFilters', 'filterSettings'];
 
+  // Today's count for the daily limit lives in the extension's own storage,
+  // one entry per site, where the site's scripts can neither read it nor
+  // change it. The engine reads and writes through this copy in memory.
+  const site = window.__INSTA_FILTER_STATE.siteForHost(location.hostname);
+  const USAGE_KEY = 'usage:' + (site ? site.id : location.hostname);
+  let usage = null;
+  const usageStore = {
+    read: () => usage,
+    write: (text) => {
+      usage = text;
+      chrome.storage.local.set({ [USAGE_KEY]: text });
+    },
+  };
+
+  // Both reads are asked for at once; the engine starts when both are in.
   // Missing entries fall back to each filter's default inside the engine.
+  let choices = null;
+  let usageRead = false;
+  const begin = () => {
+    if (!choices || !usageRead) return;
+    injector.setUsageStore(usageStore);
+    injector.initFilters(FILTERS, choices.enabledFilters || {}, choices.filterSettings || {});
+  };
+  chrome.storage.local.get(USAGE_KEY, (kept) => {
+    usage = (!chrome.runtime.lastError && kept && typeof kept[USAGE_KEY] === 'string') ? kept[USAGE_KEY] : null;
+    usageRead = true;
+    begin();
+  });
   chrome.storage.sync.get(KEYS, (result) => {
-    injector.initFilters(FILTERS, result.enabledFilters || {}, result.filterSettings || {});
+    choices = result || {};
+    begin();
   });
 
   // The popup asks what the engine is doing on this tab.
@@ -29,8 +57,14 @@
     sendResponse(injector.inspect());
   });
 
-  // Apply popup changes live.
   chrome.storage.onChanged.addListener((changes, area) => {
+    // Another tab on the same site counted some time: take its total, so two
+    // tabs add to one count.
+    if (area === 'local' && changes[USAGE_KEY]) {
+      usage = typeof changes[USAGE_KEY].newValue === 'string' ? changes[USAGE_KEY].newValue : null;
+      return;
+    }
+    // Apply popup changes live.
     if (area !== 'sync' || (!changes.enabledFilters && !changes.filterSettings)) return;
     chrome.storage.sync.get(KEYS, (result) => {
       injector.updateFilters(result.enabledFilters || {}, result.filterSettings || {});
