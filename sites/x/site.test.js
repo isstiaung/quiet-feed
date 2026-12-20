@@ -262,6 +262,18 @@ async function suitePagedList(browser, tag) {
   check(S, 'Skip moves to the next post in the list', skipped.first === 'skip' && Math.abs(skipped.top - 53) < 3, JSON.stringify(skipped));
   check(S, 'the next post lands under the bar, not behind it', skipped.top >= 52, JSON.stringify(skipped));
 
+  // Back returns to the post before, under the bar, and takes its skip back.
+  const backShown = await page.evaluate(() => { const b = document.querySelector('[data-ind-ui="back"]'); return { shown: !!b && b.getClientRects().length > 0, to: window.__INSTA_INJECTOR.inspect().backTo }; });
+  check(S, 'after a Skip, Back is offered', backShown.shown && backShown.to === 'post', JSON.stringify(backShown));
+  await page.click('[data-ind-ui="back"]');
+  await page.waitForFunction(() => Math.abs(document.getElementById('li-1').getBoundingClientRect().top - 53) < 3, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  const wentBack = await page.evaluate(() => ({
+    first: document.getElementById('li-1').getAttribute('data-ind-action'),
+    top: Math.round(document.getElementById('li-1').getBoundingClientRect().top),
+  }));
+  check(S, 'Back returns to the post before, under the bar, and takes its skip back', wentBack.first === null && Math.abs(wentBack.top - 53) < 3, JSON.stringify(wentBack));
+
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
   await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
   await page.click('[data-ind-ui="save"]');

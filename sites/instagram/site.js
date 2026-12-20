@@ -291,7 +291,7 @@
       id: 'pagedFeed',
       group: 'feed',
       label: 'One at a Time',
-      description: 'Show one post per screen on your feed, with Skip and Save buttons',
+      description: 'Show one post per screen on your feed, with Skip, Save and Back buttons',
       defaultEnabled: false,
       // A post in the feed. Only on the home feed, not on profiles or posts.
       paged: {

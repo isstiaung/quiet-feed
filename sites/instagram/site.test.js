@@ -457,6 +457,13 @@ async function suitePaged(browser, tag) {
   check(S, 'Skip sits just under the post, not in the corner of the screen', placed.skipTop >= placed.contentBottom && placed.skipTop - placed.contentBottom < 20 && placed.postRight - placed.skipRight === 16, JSON.stringify(placed));
 
   await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(300);
+  const back = () => page.evaluate(() => {
+    const b = document.querySelector('[data-ind-ui="back"]');
+    return { shown: !!b && b.getClientRects().length > 0, text: b && b.textContent, to: window.__INSTA_INJECTOR.inspect().backTo, y: Math.round(window.scrollY) };
+  });
+  let b = await back();
+  check(S, 'no Back button at the top of the feed, where there is nothing to go back to', !b.shown && b.to === 'none', JSON.stringify(b));
   await page.click('[data-ind-ui="skip"]');
   await page.waitForFunction(id => { const el = document.getElementById(id); return el && Math.abs(el.getBoundingClientRect().top) < 3; }, layout.ids[1], { timeout: 4000 }).catch(() => {});
   const skipped = await page.evaluate(ids => ({
@@ -465,6 +472,29 @@ async function suitePaged(browser, tag) {
     top: Math.round(document.getElementById(ids[1]).getBoundingClientRect().top),
   }), layout.ids);
   check(S, 'Skip marks the post and moves to the next one', skipped.first === 'skip' && skipped.second === null && Math.abs(skipped.top) < 3, JSON.stringify(skipped));
+
+  // Back: to the post before, taking its skip back; then to the top of the
+  // page; then nowhere, and the button goes.
+  await page.waitForTimeout(300);
+  b = await back();
+  const row = await page.evaluate(() => ['back', 'save', 'skip'].map(n => { const r = document.querySelector('[data-ind-ui="' + n + '"]').getBoundingClientRect(); return { n, left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top) }; }));
+  check(S, 'after a Skip, Back is offered', b.shown && b.text === 'Back' && b.to === 'post', JSON.stringify(b));
+  check(S, 'Back, Save and Skip sit in one row without touching', row[0].right < row[1].left && row[1].right < row[2].left && row[0].top === row[2].top && row[0].left >= 0, JSON.stringify(row));
+  await page.click('[data-ind-ui="back"]');
+  await page.waitForFunction(id => Math.abs(document.getElementById(id).getBoundingClientRect().top) < 3, layout.ids[0], { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const wentBack = await page.evaluate(ids => ({
+    first: document.getElementById(ids[0]).getAttribute('data-ind-action'),
+    top: Math.round(document.getElementById(ids[0]).getBoundingClientRect().top),
+  }), layout.ids);
+  check(S, 'Back returns to the post before and takes its skip back', wentBack.first === null && Math.abs(wentBack.top) < 3, JSON.stringify(wentBack));
+  b = await back();
+  check(S, 'on the first post, Back leads to what is above the feed', b.shown && b.to === 'top' && b.y > 4, JSON.stringify(b));
+  await page.click('[data-ind-ui="back"]');
+  await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  b = await back();
+  check(S, 'at the top of the page Back goes away', !b.shown && b.to === 'none' && b.y === 0, JSON.stringify(b));
 
   // Save: back on the first post, which has the site's bookmark.
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });

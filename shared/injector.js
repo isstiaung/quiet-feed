@@ -107,6 +107,7 @@
   let toastEl = null;
   let skipEl = null;
   let saveEl = null;
+  let backEl = null;
   let feedTopEl = null;
   let toastTimer = null;
   let limitEl = null;
@@ -375,7 +376,8 @@
     feedBottomPx = px;
   }
 
-  // Skip and Save sit just under the post on screen, at its right edge.
+  // Skip and Save, and Back where there is a post to go back to, sit just
+  // under the post on screen, at its right edge.
   // When the post is taller than the screen they stay near the bottom of
   // the screen, clear of a bar the site keeps there, and never on the post's
   // own save control: if they would cover it they go just above it. Scroll
@@ -391,7 +393,12 @@
     let top = lowest;
     let right = 16;
     let under = lowest;
-    const current = pagedOn() ? currentItem(pagedItems()) : null;
+    const items = pagedOn() ? pagedItems() : [];
+    const current = currentItem(items);
+    // Back is offered only where there is something to go back to.
+    const canBack = !!backEl && backTarget(items, current) !== 'none';
+    const row = [skipEl, saveEl, canBack ? backEl : null].filter(Boolean);
+    const width = el => el.offsetWidth || 72;
     if (current) {
       const rect = current.getBoundingClientRect();
       const tall = plan.paged.stretch ? safe(() => current.querySelector(':scope ' + plan.paged.stretch)) : null;
@@ -400,7 +407,7 @@
       right = Math.max(16, Math.round(root.innerWidth - rect.right) + 16);
     }
     // Never further left than the post itself (a narrow post on a phone).
-    const pair = (skipEl.offsetWidth || 72) + (saveEl ? (saveEl.offsetWidth || 72) + BUTTON_GAP : 0);
+    const pair = row.reduce((sum, el) => sum + width(el), 0) + BUTTON_GAP * (row.length - 1);
     if (current) {
       const rect = current.getBoundingClientRect();
       const room = root.innerWidth - Math.max(0, rect.left) - 8 - pair;
@@ -417,14 +424,17 @@
         top = Math.max(feedTopPx + 8, box.top - height - 10);
       }
     }
-    const shift = (skipEl.offsetWidth || 72) + BUTTON_GAP;
-    for (const [el, offset] of [[skipEl, 0], [saveEl, shift]]) {
+    let offset = 0;
+    for (const el of [skipEl, saveEl, backEl]) {
       if (!el) continue;
+      // Nothing behind the stop screen can be pressed.
+      const shown = !limitShown && (el !== backEl || canBack);
+      el.style.display = shown ? '' : 'none';
+      if (!shown) continue;
       el.style.top = Math.round(top) + 'px';
       el.style.bottom = 'auto';
       el.style.right = (right + offset) + 'px';
-      // Nothing behind the stop screen can be pressed.
-      el.style.display = limitShown ? 'none' : '';
+      offset += width(el) + BUTTON_GAP;
     }
   }
 
@@ -512,6 +522,35 @@
 
   function skipItem() {
     actOnItem('skip');
+  }
+
+  // Where Back goes from the item on screen: `post` (the item before it),
+  // `top` (up to what the site shows above its first loaded item) or `none`.
+  function backTarget(items, current) {
+    if (!current) return 'none';
+    if (items.indexOf(current) > 0) return 'post';
+    return root.scrollY > 4 ? 'top' : 'none';
+  }
+
+  // Goes back one item. Going back to a post you skipped takes the skip
+  // back; a post you saved or opened stays marked as that.
+  function backItem() {
+    if (!pagedOn() || limitShown) return;
+    const items = pagedItems();
+    const current = currentItem(items);
+    const target = backTarget(items, current);
+    if (target === 'none') return;
+    clearTimeout(feedEndTimer);
+    feedEnd = 'open';
+    if (target === 'post') {
+      const before = items[items.indexOf(current) - 1];
+      if (before.getAttribute(ACTION_ATTR) === 'skip') before.removeAttribute(ACTION_ATTR);
+      before.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    // Nothing loaded before this item: up one screen at most, which is
+    // either the top of the page or an earlier item the site puts back.
+    root.scrollBy({ top: -Math.min(root.scrollY, root.innerHeight), behavior: 'smooth' });
   }
 
   // A host that keeps saved posts itself (the extension hands them to Rot
@@ -686,13 +725,19 @@
         html.appendChild(saveEl);
       }
       if (!canSave && saveEl) { saveEl.remove(); saveEl = null; }
+      if (on && (!backEl || !backEl.isConnected)) {
+        backEl = pagedButton('Back', 'back', '176px', 'Go back to the previous post', backItem);
+        backEl.style.display = 'none';
+        html.appendChild(backEl);
+      }
+      if (!on && backEl) { backEl.remove(); backEl = null; }
       if (on) placeButtons();
     });
   }
 
   // Pressed, hovered and focused looks for the engine's own buttons. Inline
   // styles can't say these.
-  const UI_BUTTONS = '[' + UI_ATTR + '="skip"], [' + UI_ATTR + '="save"]';
+  const UI_BUTTONS = '[' + UI_ATTR + '="skip"], [' + UI_ATTR + '="save"], [' + UI_ATTR + '="back"]';
   const UI_CSS = '\n' +
     UI_BUTTONS.split(', ').map(b => b + ':hover').join(', ') + ' { background: #3a3a3a !important; }\n' +
     UI_BUTTONS.split(', ').map(b => b + ':active').join(', ') + ' { transform: scale(0.96); }\n' +
@@ -1865,6 +1910,7 @@
       redirectedFrom,
       feedMode: filters.length && pagedOn() ? 'paged' : 'normal',
       feedEnd: filters.length && pagedOn() ? feedEnd : 'open',
+      backTo: filters.length && pagedOn() ? safe(() => { const items = pagedItems(); return backTarget(items, currentItem(items)); }) || 'none' : 'none',
       saveTo: saver ? 'host' : 'site',
       lastSave: lastSave ? { host: lastSave.host, site: lastSave.site } : null,
       usageKept: usageStore ? 'host' : 'page',

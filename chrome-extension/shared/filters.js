@@ -459,7 +459,7 @@
       id: 'pagedFeed',
       group: 'feed',
       label: 'One at a Time',
-      description: 'Show one post per screen on your feed, with Skip and Save buttons',
+      description: 'Show one post per screen on your feed, with Skip, Save and Back buttons',
       defaultEnabled: false,
       // A post in the feed. Only on the home feed, not on profiles or posts.
       paged: {
@@ -772,7 +772,7 @@
       id: 'xPagedFeed',
       group: 'feed',
       label: 'One at a Time',
-      description: 'Show one post per screen on your home timeline, with Skip and Save buttons',
+      description: 'Show one post per screen on your home timeline, with Skip, Save and Back buttons',
       defaultEnabled: false,
       // One post in the home timeline. X draws the timeline as a list whose
       // items it places itself, following the height of what is inside each
