@@ -374,6 +374,28 @@ async function suitePagedPlace(browser, tag) {
   const moved = await state();
   check(S, 'after that the feed moves as before, and the place follows you', Math.abs(moved.li3 - 53) < 3 && moved.place === 'kept', JSON.stringify(moved));
 
+  // A site can cut a smooth move short (X on a phone hides its bar as the
+  // page moves): the page still ends on the post it was sent to.
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => document.getElementById('li-1').scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(600);
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForTimeout(120);
+  const cut = await page.evaluate(() => { window.scrollTo({ top: window.scrollY, behavior: 'instant' }); return Math.round(document.getElementById('li-2').getBoundingClientRect().top); });
+  await page.waitForTimeout(900);
+  const rested = await state();
+  // (Where a browser makes the move in one step there is nothing to cut.)
+  check(S, 'a move the site cut short still ends on the post', Math.abs(rested.li2 - 53) < 3, JSON.stringify({ cut, rested }));
+  await page.click('[data-ind-ui="back"]');
+  await page.waitForTimeout(120);
+  await page.evaluate(() => window.scrollTo({ top: window.scrollY, behavior: 'instant' }));
+  await page.waitForTimeout(900);
+  const restedBack = await page.evaluate(() => Math.round(document.getElementById('li-1').getBoundingClientRect().top));
+  check(S, 'and so does Back', Math.abs(restedBack - 53) < 3, String(restedBack));
+  await page.waitForTimeout(600);
+  await page.evaluate(() => document.getElementById('li-3').scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(600);
+
   // Your own scrolling ends the return at once.
   await page.evaluate(() => window.__app.go('/third/status/3'));
   await page.waitForTimeout(300);
