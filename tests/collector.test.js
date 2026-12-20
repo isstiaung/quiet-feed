@@ -94,7 +94,7 @@ async function suiteX(browser, tag) {
   check(S, 'nothing is reported from messages', priv.length === 0, JSON.stringify(priv));
 
   // Save in One at a Time: the engine is given a saver only once the
-  // collector can keep a save (recordSave, core 0.1.8).
+  // collector can keep a save (recordSave, since core 0.1.8).
   const script2 = bridge.buildCollectorScript(CONFIG, true);
   await page.evaluate(() => { window.__savers = []; window.__INSTA_INJECTOR = { setSaver: fn => window.__savers.push(fn) }; });
   await page.evaluate(script2);
@@ -254,6 +254,25 @@ async function suitePaged(browser, tag) {
   check(S, 'Undo asks the collector to take back the save under its own id for the post, and tells the app how it went',
     undo.yes === true && undo.asked && undo.asked.item_id === undo.id && typeof undo.asked.at === 'number' && undo.yesNote === 'undone'
     && undo.no === false && undo.noNote === 'undo-refused', JSON.stringify(undo));
+  // The same through the collector this build ships, with nothing standing
+  // in for it: a save made on this visit is taken back and reported so, and
+  // a post that was never saved is refused.
+  const real = await page.evaluate(() => {
+    const rr = window.__QF_RR;
+    return { has: typeof rr.recordUnsave, never: rr.recordUnsave({ item_id: 'never-saved', at: Date.now() }) };
+  });
+  const cell = '[data-testid="cellInnerDiv"]:has(article)';
+  const undoneAt = Date.now();
+  const tookBack = await page.evaluate(sel => {
+    const rr = window.__QF_RR;
+    const id = (rr.itemFor(document.querySelector(sel)) || {}).platform_item_id;
+    return { id, ok: rr.recordUnsave({ item_id: id, at: Date.now() }), again: rr.recordUnsave({ item_id: id, at: Date.now() }) };
+  }, cell);
+  const afterUndo = latest(await records(page), 'item').find(i => i.platform_item_id === tookBack.id) || {};
+  check(S, 'the shipped collector takes back a save made on this visit, and reports the post as no longer saved',
+    real.has === 'function' && tookBack.ok === true && afterUndo.action !== 'save' && typeof afterUndo.unsaved_at === 'number' && Math.abs(afterUndo.unsaved_at - undoneAt) < 5000,
+    JSON.stringify({ real, tookBack, action: afterUndo.action, unsaved_at: afterUndo.unsaved_at }));
+  check(S, 'the shipped collector refuses to take back a post that is not saved', real.never === false && tookBack.again === false, JSON.stringify({ real, tookBack }));
   // Stopped, the collector keeps nothing: Save goes back to the site.
   await page.evaluate(bridge.buildCollectorStopScript());
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById('x-bookmark').setAttribute('data-testid', 'bookmark'); window.scrollTo(0, 0); });
