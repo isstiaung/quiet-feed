@@ -44,7 +44,8 @@ function siteOf(address) {
 const QUIET_REASONS = ['unpaired', 'not_recording'];
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!message || message.type !== 'quiet-feed:save') return;
+  if (!message || (message.type !== 'quiet-feed:save' && message.type !== 'quiet-feed:unsave')) return;
+  const undo = message.type === 'quiet-feed:unsave';
   const tab = sender && sender.tab;
   const site = sender && sender.frameId === 0 ? siteOf(sender.url) : null;
   const post = siteOf(message.url);
@@ -55,7 +56,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   try {
     chrome.runtime.sendMessage(ROT_REPORT_ID, {
-      type: 'save',
+      // Undo asks for the same post to be taken back.
+      type: undo ? 'unsave' : 'save',
       tabId: tab.id,
       platform: site.id,
       item_id: message.id,
@@ -65,6 +67,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // No answer at all means Rot Report isn't installed: say nothing of it.
       if (chrome.runtime.lastError || !reply) return sendResponse(false);
       if (reply.ok === true) return sendResponse(true);
+      // An undo is either done or not; there is no bookmark to fall back on.
+      if (undo) return sendResponse(false);
       // Switched off or never set up is your own choice, so that is quiet
       // too. Anything else is Rot Report failing to take a post it should
       // have, and the page tells you the save went to the site instead.

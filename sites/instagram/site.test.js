@@ -808,12 +808,172 @@ async function suiteSearchLoop(browser, tag) {
   await context.close();
 }
 
+// One at a Time, the parts added after Skip and Save: keys, Undo on a
+// save, the message when the mode is switched on, and light or dark looks.
+async function suitePagedExtras(browser, tag) {
+  const S = `${tag} paged extras`;
+  const boot = engineSource() + `\n;window.__INSTA_INJECTOR.initFilters(window.__INSTA_FILTERS, { pagedFeed: true }, {});`;
+  const { context, page, errors } = await newPage(browser, { initScripts: [boot] });
+  await gotoSafe(page, `${IG}/`);
+  await page.waitForTimeout(400);
+  const ids = await page.evaluate(() => Array.from(document.querySelectorAll('main article')).filter(a => a.getClientRects().length).map(a => a.id));
+  const at = () => page.evaluate(list => {
+    const marks = {};
+    for (const id of list.slice(0, 3)) marks[id] = document.getElementById(id).getAttribute('data-ind-action');
+    const top = list.find(id => Math.abs(document.getElementById(id).getBoundingClientRect().top) < 3) || null;
+    const s = window.__INSTA_INJECTOR.inspect();
+    return { top, marks, y: Math.round(window.scrollY), lastSave: s.lastSave, tone: s.uiTone, undo: !!document.querySelector('[data-ind-ui="toast-action"]') };
+  }, ids);
+  const rest = async id => {
+    await page.waitForFunction(i => Math.abs(document.getElementById(i).getBoundingClientRect().top) < 3, id, { timeout: 4000 }).catch(() => {});
+    await page.waitForTimeout(300);
+  };
+  const home = async () => {
+    await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); window.scrollTo(0, 0); });
+    await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+    await page.waitForTimeout(300);
+  };
+
+  check(S, 'a page that loads with the mode already on says nothing', (await toast(page)) === null, String(await toast(page)));
+
+  // Keys.
+  await page.keyboard.press('j');
+  await rest(ids[1]);
+  let a = await at();
+  check(S, 'J skips', a.top === ids[1] && a.marks[ids[0]] === 'skip', JSON.stringify(a));
+  await page.keyboard.press('k');
+  await rest(ids[0]);
+  a = await at();
+  check(S, 'K goes back and takes the skip back', a.top === ids[0] && a.marks[ids[0]] === null, JSON.stringify(a));
+  await page.keyboard.press('ArrowRight');
+  await rest(ids[1]);
+  a = await at();
+  check(S, 'the right arrow skips', a.top === ids[1] && a.marks[ids[0]] === 'skip', JSON.stringify(a));
+  await page.keyboard.press('ArrowLeft');
+  await rest(ids[0]);
+  a = await at();
+  check(S, 'the left arrow goes back', a.top === ids[0] && a.marks[ids[0]] === null, JSON.stringify(a));
+  await page.evaluate(() => { const i = document.createElement('input'); i.id = 'typing-here'; i.style.cssText = 'position:fixed;top:4px;left:4px;z-index:99'; document.body.appendChild(i); i.focus(); });
+  await page.keyboard.press('j');
+  await page.keyboard.press('s');
+  await page.waitForTimeout(500);
+  a = await at();
+  const typed = await page.evaluate(() => { const i = document.getElementById('typing-here'); const v = i.value; i.remove(); return v; });
+  check(S, 'keys are left alone while you type', typed === 'js' && a.top === ids[0] && a.marks[ids[0]] === null && (await page.evaluate(() => window.__saves || 0)) === 0, JSON.stringify({ typed, a }));
+  await page.keyboard.press('Control+j');
+  await page.keyboard.press('Shift+J');
+  await page.waitForTimeout(400);
+  a = await at();
+  check(S, 'a key with Ctrl or Shift held is left alone', a.top === ids[0] && a.marks[ids[0]] === null, JSON.stringify(a));
+
+  // Undo on a save that pressed the site's own bookmark.
+  await home();
+  await page.keyboard.press('s');
+  await rest(ids[1]);
+  a = await at();
+  let said = await toast(page);
+  let counts = await page.evaluate(() => ({ saves: window.__saves || 0, unsaves: window.__unsaves || 0 }));
+  check(S, 'S saves, and the message offers Undo', a.marks[ids[0]] === 'save' && counts.saves === 1 && said === 'Quiet Feed: Saved' && a.undo && a.lastSave.undo === 'offered', JSON.stringify({ a, said, counts }));
+  await page.click('[data-ind-ui="toast-action"]');
+  await rest(ids[0]);
+  a = await at();
+  said = await toast(page);
+  counts = await page.evaluate(() => ({ saves: window.__saves || 0, unsaves: window.__unsaves || 0, label: document.querySelector('#save-normal svg').getAttribute('aria-label') }));
+  check(S, 'Undo presses the site\'s bookmark again, unmarks the post and returns to it',
+    counts.saves === 1 && counts.unsaves === 1 && counts.label === 'Save' && a.marks[ids[0]] === null && a.top === ids[0] && a.lastSave.undo === 'done' && said === 'Quiet Feed: Save undone', JSON.stringify({ a, said, counts }));
+
+  // Saved again straight after an Undo: the first offer going away must not
+  // take the second one with it.
+  await page.keyboard.press('s');
+  await rest(ids[1]);
+  a = await at();
+  check(S, 'a post saved again right after an Undo can be undone again', a.undo && a.lastSave.undo === 'offered' && a.marks[ids[0]] === 'save', JSON.stringify(a));
+  await page.click('[data-ind-ui="toast-action"]');
+  await rest(ids[0]);
+  a = await at();
+  check(S, 'and that second Undo works', a.marks[ids[0]] === null && a.lastSave.undo === 'done' && (await page.evaluate(() => window.__unsaves || 0)) === 2, JSON.stringify(a));
+
+  // Undo by key, and Undo that runs out.
+  await page.keyboard.press('s');
+  await rest(ids[1]);
+  await page.keyboard.press('u');
+  await rest(ids[0]);
+  a = await at();
+  check(S, 'U undoes the save while Undo is offered', a.marks[ids[0]] === null && a.top === ids[0] && a.lastSave.undo === 'done', JSON.stringify(a));
+  await page.keyboard.press('s');
+  await rest(ids[1]);
+  await page.waitForTimeout(5400);
+  a = await at();
+  const before = await page.evaluate(() => window.__unsaves || 0);
+  await page.keyboard.press('u');
+  await page.waitForTimeout(400);
+  check(S, 'Undo is offered for about five seconds, then no longer',
+    a.lastSave.undo === 'expired' && (await toast(page)) === null && (await page.evaluate(() => window.__unsaves || 0)) === before && (await at()).marks[ids[0]] === 'save', JSON.stringify(a));
+  await page.evaluate(() => document.querySelector('#save-normal').click());
+
+  // A host that keeps saves: Undo only if it can take one back.
+  await home();
+  await page.evaluate(() => { window.__kept = []; window.__undone = []; window.__INSTA_INJECTOR.setSaver(async p => { window.__kept.push(p.id); return true; }); });
+  await page.click('[data-ind-ui="save"]');
+  await rest(ids[1]);
+  a = await at();
+  check(S, 'a host that can\'t take a save back gets no Undo', a.lastSave.host === 'kept' && a.lastSave.undo === 'not-offered' && !a.undo && (await toast(page)) === 'Quiet Feed: Saved to Rot Report', JSON.stringify(a));
+  await home();
+  await page.evaluate(() => window.__INSTA_INJECTOR.setSaver(async p => { window.__kept.push(p.id); return true; }, async p => { window.__undone.push(p.id); return window.__undoAnswer !== false; }));
+  await page.click('[data-ind-ui="save"]');
+  await rest(ids[1]);
+  a = await at();
+  check(S, 'a host that can gets Undo beside "Saved to Rot Report"', a.lastSave.undo === 'offered' && a.undo && (await toast(page)) === 'Quiet Feed: Saved to Rot Report', JSON.stringify(a));
+  await page.click('[data-ind-ui="toast-action"]');
+  await rest(ids[0]);
+  a = await at();
+  let host = await page.evaluate(() => ({ kept: window.__kept, undone: window.__undone, presses: window.__saves || 0 }));
+  check(S, 'Undo asks the host to take back the same post, and returns to it',
+    host.undone.length === 1 && host.undone[0] === host.kept[host.kept.length - 1] && !!host.undone[0] && a.marks[ids[0]] === null && a.top === ids[0] && a.lastSave.undo === 'done', JSON.stringify({ host, a }));
+  await page.evaluate(() => { window.__undoAnswer = false; });
+  await page.click('[data-ind-ui="save"]');
+  await rest(ids[1]);
+  await page.click('[data-ind-ui="toast-action"]');
+  await page.waitForTimeout(500);
+  a = await at();
+  check(S, 'when the host can\'t undo, you are told and the post stays saved', a.marks[ids[0]] === 'save' && a.lastSave.undo === 'failed' && (await toast(page)) === 'Quiet Feed: Couldn\'t undo this save', JSON.stringify(a));
+  await page.evaluate(() => window.__INSTA_INJECTOR.setSaver(null));
+
+  // Switched on by hand: one message saying what the buttons do.
+  await home();
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ pagedFeed: false }, {}));
+  await page.waitForTimeout(2700);
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ pagedFeed: true }, {}));
+  said = await toast(page);
+  check(S, 'switching the mode on says what the buttons do', /One post at a time\. Skip moves on, Back returns, Save keeps the post\./.test(said || '') && !(await page.evaluate(() => !!document.querySelector('[data-ind-ui="toast-action"]'))), String(said));
+
+  // Light and dark.
+  const look = async colour => {
+    await page.evaluate(c => { document.body.style.background = c; }, colour);
+    await page.waitForTimeout(1100);
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await page.waitForTimeout(100);
+    return page.evaluate(() => {
+      const b = document.querySelector('[data-ind-ui="skip"]');
+      return { tone: window.__INSTA_INJECTOR.inspect().uiTone, attr: b.getAttribute('data-ind-tone'), background: getComputedStyle(b).backgroundColor, colour: getComputedStyle(b).color };
+    });
+  };
+  const light = await look('rgb(255, 255, 255)');
+  check(S, 'on a light page the buttons are light with dark words', light.tone === 'light' && light.attr === 'light' && /255, 255, 255/.test(light.background) && /15, 20, 25/.test(light.colour), JSON.stringify(light));
+  const dark = await look('rgb(0, 0, 0)');
+  check(S, 'on a dark page they are dark with light words', dark.tone === 'dark' && dark.attr === 'dark' && /38, 38, 38/.test(dark.background) && /255, 255, 255/.test(dark.colour), JSON.stringify(dark));
+
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 (async () => {
   for (const [tag, type] of browsersToTest({ chromium, webkit })) {
     const browser = await type.launch();
     try {
       await suiteDesktop(browser, tag);
       await suitePaged(browser, tag);
+      await suitePagedExtras(browser, tag);
       await suiteReview(browser, tag);
       await suitePhone(browser, tag);
       await suiteFollowingLoop(browser, tag);

@@ -50,6 +50,20 @@
     }
   });
 
+  // Undo on such a save asks Rot Report to take it back. True only when it
+  // did; an older Rot Report doesn't know the question and doesn't answer.
+  const unkeepPost = (post) => new Promise((resolve) => {
+    if (!post || !post.id || !post.url) return resolve(false);
+    try {
+      chrome.runtime.sendMessage(
+        { type: 'quiet-feed:unsave', id: post.id, url: post.url, at: Date.now() },
+        (undone) => resolve(chrome.runtime.lastError ? false : undone === true)
+      );
+    } catch (e) {
+      resolve(false);
+    }
+  });
+
   // Both reads are asked for at once; the engine starts when both are in.
   // Missing entries fall back to each filter's default inside the engine.
   let choices = null;
@@ -57,7 +71,7 @@
   const begin = () => {
     if (!choices || !usageRead) return;
     injector.setUsageStore(usageStore);
-    injector.setSaver(keepPost);
+    injector.setSaver(keepPost, unkeepPost);
     injector.initFilters(FILTERS, choices.enabledFilters || {}, choices.filterSettings || {});
   };
   chrome.storage.local.get(USAGE_KEY, (kept) => {

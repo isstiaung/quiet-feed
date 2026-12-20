@@ -15,7 +15,8 @@ const HANDLE = '__QF_RR';
  * Save in One at a Time. Once the collector can keep a save (recordSave,
  * from Rot Report core 0.1.8), the engine offers each saved post to it; the
  * collector answers true only when it has recorded the save, and the engine
- * presses the site's own bookmark otherwise. With an older collector, or
+ * presses the site's own bookmark otherwise. A collector that can take a
+ * save back (`recordUnsave`, from 0.1.9) also gets Undo. With an older collector, or
  * none running, the engine is told there is no one to offer saves to.
  */
 function saverCall(): string {
@@ -70,6 +71,17 @@ function saverCall(): string {
       // Told to the app, not left on the page where the site could read it.
       try { window.ReactNativeWebView.postMessage(JSON.stringify({ qf: 1, kind: 'save', how: note })); } catch (e) {}
       return Promise.resolve(tried.kept ? true : 'declined');
+    } : null, rr && typeof rr.recordUnsave === 'function' ? function (post) {
+      // Undo: the collector takes back the save it kept, under the same id.
+      var c = window.${HANDLE};
+      var undone = false;
+      try {
+        var hit = post.el ? c.itemFor(post.el) : null;
+        var id = (hit && typeof hit.platform_item_id === 'string' && hit.platform_item_id) || post.id;
+        undone = !!id && c.recordUnsave({ item_id: id, at: Date.now() }) === true;
+      } catch (e) {}
+      try { window.ReactNativeWebView.postMessage(JSON.stringify({ qf: 1, kind: 'save', how: undone ? 'undone' : 'undo-refused' })); } catch (e) {}
+      return Promise.resolve(undone);
     } : null);
   } catch (e) {}`;
 }
