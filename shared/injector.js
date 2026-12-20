@@ -322,9 +322,9 @@
     if (!pagedOn() || limitShown) return;
     const now = Date.now();
     if (now - feedTopMeasuredAt < 400) return;
-    feedTopMeasuredAt = now;
     const item = pagedItems()[0];
     if (!item) return;
+    feedTopMeasuredAt = now;
     const rect = item.getBoundingClientRect();
     let px = 0;
     let p = safe(() => document.elementFromPoint(rect.left + rect.width / 2, 2));
@@ -398,6 +398,7 @@
     let under = lowest;
     const items = pagedOn() ? pagedItems() : [];
     const current = currentItem(items);
+    rememberPlace(current);
     // Back is offered only where there is something to go back to.
     const canBack = !!backEl && backTarget(items, current) !== 'none';
     const row = [skipEl, saveEl, canBack ? backEl : null].filter(Boolean);
@@ -554,6 +555,65 @@
     // Nothing loaded before this item: up one screen at most, which is
     // either the top of the page or an earlier item the site puts back.
     root.scrollBy({ top: -Math.min(root.scrollY, root.innerHeight), behavior: 'smooth' });
+  }
+
+  // Keeping your place. Leave a paged feed for another page of the site (a
+  // post's own page, say) and come back, and the site puts the page where it
+  // remembers it: a distance measured while its items were not a screen
+  // tall, which is now some other post. So the engine remembers the post you
+  // were on, by the id the site's `link` gives, and goes back to that post
+  // when the paged feed returns on the same path. It is kept in memory only;
+  // nothing about it is written on the page. `feedPlace`: `none`, `kept`,
+  // `returning` (looking for the post, then holding the page on it while the
+  // site settles), `returned`, `lost` (the site no longer has the post).
+  const RETURN_FIND_MS = 5000;
+  const RETURN_HOLD_MS = 1500;
+  let place = null;
+  let feedPlace = 'none';
+  let returnTimer = null;
+  let pagedWas = false;
+
+  function rememberPlace(item) {
+    if (returnTimer || !pagedWas || !item) return;
+    const ref = safe(() => itemRef(item));
+    if (!ref) return;
+    place = { path: location.pathname, id: ref.id };
+    feedPlace = 'kept';
+  }
+
+  function stopReturning(state) {
+    if (!returnTimer) return;
+    clearInterval(returnTimer);
+    returnTimer = null;
+    feedPlace = state;
+  }
+
+  function returnToPlace() {
+    stopReturning('kept');
+    const want = place;
+    if (!want || want.path !== location.pathname) return;
+    const began = Date.now();
+    let foundAt = 0;
+    feedPlace = 'returning';
+    returnTimer = setInterval(() => safe(() => {
+      const now = Date.now();
+      if (!pagedOn() || limitShown) { stopReturning('kept'); return; }
+      const item = pagedItems().find(el => { const ref = itemRef(el); return !!ref && ref.id === want.id; });
+      if (!item) {
+        if (foundAt ? now - foundAt > RETURN_HOLD_MS : now - began > RETURN_FIND_MS) stopReturning(foundAt ? 'returned' : 'lost');
+        return;
+      }
+      if (!foundAt) foundAt = now;
+      // The bar over the feed comes back with the feed; items rest under it.
+      measureFeedTop();
+      if (Math.abs(item.getBoundingClientRect().top - feedTopPx) > 2) item.scrollIntoView({ block: 'start', behavior: 'instant' });
+      if (now - foundAt > RETURN_HOLD_MS) stopReturning('returned');
+    }), 100);
+  }
+
+  // Your own touch, wheel or key ends it: the page is yours to move.
+  function onUserMove(e) {
+    if (returnTimer && e && e.isTrusted) stopReturning('kept');
   }
 
   // A host that keeps saved posts itself (the extension hands them to Rot
@@ -771,6 +831,8 @@
         html.appendChild(feedTopEl);
       }
       if (!on && feedTopEl) { feedTopEl.remove(); feedTopEl = null; }
+      if (on && !pagedWas) { pagedWas = true; returnToPlace(); }
+      if (!on) { pagedWas = false; stopReturning(place ? 'kept' : 'none'); }
       if (on) { unclipFeed(); measureFeedTop(); }
       else {
         // What you did to each post belongs to the mode; it goes with it.
@@ -1697,6 +1759,8 @@
     if (e.isTrusted && pagedOn() && !hit) {
       const item = link.closest(plan.paged.item);
       if (item) item.setAttribute(ACTION_ATTR, 'open');
+      // The post you open is the one to come back to.
+      if (item) rememberPlace(item);
     }
     if (!sameSite) return;
 
@@ -1751,6 +1815,7 @@
   }
 
   function onKeydown(e) {
+    onUserMove(e);
     if (safe(() => pagedKey(e))) return;
     lastGesture = Date.now();
     const on = document.activeElement;
@@ -2071,6 +2136,7 @@
       feedMode: filters.length && pagedOn() ? 'paged' : 'normal',
       feedEnd: filters.length && pagedOn() ? feedEnd : 'open',
       backTo: filters.length && pagedOn() ? safe(() => { const items = pagedItems(); return backTarget(items, currentItem(items)); }) || 'none' : 'none',
+      feedPlace: filters.length ? feedPlace : 'none',
       saveTo: saver ? 'host' : 'site',
       lastSave: lastSave ? { host: lastSave.host, site: lastSave.site, undo: lastSave.undo } : null,
       uiTone: tone,
@@ -2115,6 +2181,7 @@
     root.addEventListener('popstate', checkUrl);
     root.addEventListener('resize', onResize);
     root.addEventListener('scroll', onScroll, { passive: true });
+    for (const type of ['touchstart', 'wheel', 'pointerdown']) root.addEventListener(type, onUserMove, { capture: true, passive: true });
     safe(() => root.navigation.addEventListener('currententrychange', checkUrl));
   }
 
@@ -2128,6 +2195,7 @@
     root.removeEventListener('popstate', checkUrl);
     root.removeEventListener('resize', onResize);
     root.removeEventListener('scroll', onScroll);
+    for (const type of ['touchstart', 'wheel', 'pointerdown']) root.removeEventListener(type, onUserMove, true);
     safe(() => root.navigation.removeEventListener('currententrychange', checkUrl));
   }
 
@@ -2252,6 +2320,10 @@
     lastSaved = null;
     toastGone = null;
     hintPending = false;
+    stopReturning('none');
+    place = null;
+    feedPlace = 'none';
+    pagedWas = false;
     observer = null;
     headObserver = null;
     styleEl = null;

@@ -19,3 +19,6 @@ daily limit.
   Save presses `[data-testid="bookmark"]` inside the post. X doesn't always
   show a bookmark under a post (on a phone it can sit in the share menu);
   then Save says it couldn't find one and stays on the post.
+  Open a post and come back, and X puts the timeline back some posts further
+  on (seen in the app on a phone, 2026-12-20). The engine returns to the post
+  you opened (`feedPlace` in CONTRIBUTING.md).
