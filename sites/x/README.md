@@ -22,3 +22,7 @@ daily limit.
   Open a post and come back, and X puts the timeline back some posts further
   on (seen in the app on a phone, 2026-12-20). The engine returns to the post
   you opened (`feedPlace` in CONTRIBUTING.md).
+  While X's bar is showing (at the top, or just after coming back), Skip
+  stopped between two posts: the bar hides as the page moves (seen in the
+  app, same day). The engine now checks the page came to rest on the post it
+  was sent to, and puts it there if not.

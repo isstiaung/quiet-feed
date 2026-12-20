@@ -318,8 +318,11 @@
   // is measured so items come to rest below it, not behind it.
   let feedTopPx = 0;
   let feedTopMeasuredAt = 0;
-  function measureFeedTop() {
+  function measureFeedTop(atRest) {
     if (!pagedOn() || limitShown) return;
+    // Not while the engine is moving the page to an item: a bar that hides
+    // as the page moves would change every item's height under the move.
+    if (restTimer && !atRest) return;
     const now = Date.now();
     if (now - feedTopMeasuredAt < 400) return;
     const item = pagedItems()[0];
@@ -478,7 +481,7 @@
       // No item on screen yet (the page is showing what sits above the
       // feed): go to the first one below, and mark nothing as acted on.
       const below = items.find(el => el.getBoundingClientRect().top >= 0);
-      if (below) below.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      if (below) restOn(below);
       else if (!items.length) showToast('No posts to show right now');
       return;
     }
@@ -492,6 +495,43 @@
   let feedEndTimer = null;
   const FEED_END_WAIT_MS = 1800;
 
+  // Moves the page to one item and sees that it comes to rest there. A site
+  // can cut a smooth move short (seen on X on a phone: its bar hides as the
+  // page moves, and the page stopped between two posts). Once the page is
+  // still, if it stopped partway to the item it is put there. A page that is
+  // still somewhere else was moved by someone else and is left alone, and
+  // your own touch, wheel or key ends it.
+  const REST_MS = 2500;
+  let restTimer = null;
+  function stopResting() {
+    if (!restTimer) return;
+    clearInterval(restTimer);
+    restTimer = null;
+  }
+  function restOn(item) {
+    stopResting();
+    stopReturning('kept');
+    const away = () => item.getBoundingClientRect().top - feedTopPx;
+    const from = away();
+    item.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const began = Date.now();
+    let lastY = root.scrollY;
+    let still = 0;
+    restTimer = setInterval(() => safe(() => {
+      if (!pagedOn() || limitShown || !item.isConnected || Date.now() - began > REST_MS) { stopResting(); return; }
+      const y = root.scrollY;
+      const moving = Math.abs(y - lastY) > 0.5;
+      lastY = y;
+      if (moving) { still = 0; return; }
+      if (++still < 2) return;
+      measureFeedTop(true);
+      const left = away();
+      const partway = Math.abs(left) > 2 && left * from > 0 && Math.abs(left) < Math.abs(from) - 8;
+      if (partway) item.scrollIntoView({ block: 'start', behavior: 'instant' });
+      stopResting();
+    }), 100);
+  }
+
   function nextAfter(current) {
     const items = pagedItems();
     const at = items.indexOf(current);
@@ -504,7 +544,7 @@
     const next = nextAfter(current);
     if (next) {
       feedEnd = 'open';
-      next.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      restOn(next);
       return;
     }
     // Past the last loaded item, scroll on so the site loads more. If more
@@ -516,7 +556,7 @@
       const late = nextAfter(current);
       if (late) {
         feedEnd = 'open';
-        late.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        restOn(late);
       } else {
         feedEnd = 'reached';
         showToast('No more posts for now');
@@ -549,7 +589,7 @@
     if (target === 'post') {
       const before = items[items.indexOf(current) - 1];
       if (before.getAttribute(ACTION_ATTR) === 'skip') before.removeAttribute(ACTION_ATTR);
-      before.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      restOn(before);
       return;
     }
     // Nothing loaded before this item: up one screen at most, which is
@@ -590,6 +630,7 @@
 
   function returnToPlace() {
     stopReturning('kept');
+    stopResting();
     const want = place;
     if (!want || want.path !== location.pathname) return;
     const began = Date.now();
@@ -605,7 +646,7 @@
       }
       if (!foundAt) foundAt = now;
       // The bar over the feed comes back with the feed; items rest under it.
-      measureFeedTop();
+      measureFeedTop(true);
       if (Math.abs(item.getBoundingClientRect().top - feedTopPx) > 2) item.scrollIntoView({ block: 'start', behavior: 'instant' });
       if (now - foundAt > RETURN_HOLD_MS) stopReturning('returned');
     }), 100);
@@ -613,7 +654,9 @@
 
   // Your own touch, wheel or key ends it: the page is yours to move.
   function onUserMove(e) {
-    if (returnTimer && e && e.isTrusted) stopReturning('kept');
+    if (!e || !e.isTrusted) return;
+    stopReturning('kept');
+    stopResting();
   }
 
   // A host that keeps saved posts itself (the extension hands them to Rot
@@ -668,7 +711,7 @@
         if (pagedOn()) {
           clearTimeout(feedEndTimer);
           feedEnd = 'open';
-          item.scrollIntoView({ block: 'start', behavior: 'smooth' });
+          restOn(item);
         }
       }
       showToast('Save undone');
@@ -832,7 +875,7 @@
       }
       if (!on && feedTopEl) { feedTopEl.remove(); feedTopEl = null; }
       if (on && !pagedWas) { pagedWas = true; returnToPlace(); }
-      if (!on) { pagedWas = false; stopReturning(place ? 'kept' : 'none'); }
+      if (!on) { pagedWas = false; stopResting(); stopReturning(place ? 'kept' : 'none'); }
       if (on) { unclipFeed(); measureFeedTop(); }
       else {
         // What you did to each post belongs to the mode; it goes with it.
