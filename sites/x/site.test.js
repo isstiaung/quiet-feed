@@ -317,6 +317,93 @@ async function suitePagedList(browser, tag) {
   await context.close();
 }
 
+// Open a post from the paged feed and come back: the site puts the page
+// where it remembers, which is another post. The engine returns to yours.
+async function suitePagedPlace(browser, tag) {
+  const S = `${tag} x paged place`;
+  const { context, page, errors } = await newPage(browser, { before: ['window.__listTimeline = true;'] });
+  await gotoSafe(page, `${X}/home`);
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: true }, {}));
+  await page.waitForFunction(() => document.getElementById('li-2').getBoundingClientRect().height >= window.innerHeight - 53, null, { timeout: 4000 }).catch(() => {});
+  const state = () => page.evaluate(() => {
+    const top = id => { const el = document.getElementById(id); return el ? Math.round(el.getBoundingClientRect().top) : null; };
+    const i = window.__INSTA_INJECTOR.inspect();
+    return { place: i.feedPlace, mode: i.feedMode, li2: top('li-2'), li3: top('li-3'), path: location.pathname };
+  });
+  // What the site does on the way back: draws the feed again and scrolls to
+  // a place of its own.
+  const comeBackTo = id => page.evaluate(id => new Promise(done => {
+    window.addEventListener('popstate', () => requestAnimationFrame(() => {
+      const el = document.getElementById(id);
+      if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 53);
+      done();
+    }), { once: true });
+    history.back();
+  }), id);
+  const first = await state();
+  check(S, 'nothing is remembered before a post is on screen, or a post is', first.place === 'none' || first.place === 'kept', JSON.stringify(first));
+
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForFunction(() => Math.abs(document.getElementById('li-2').getBoundingClientRect().top - 53) < 3, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  await page.click('#li-2 a[href="/another/status/2"]:not([aria-hidden])');
+  await page.waitForTimeout(400);
+  const away = await state();
+  check(S, 'on the post\'s own page the feed is not paged, and the place is kept', away.path === '/another/status/2' && away.mode === 'normal' && away.place === 'kept', JSON.stringify(away));
+  const marks = await page.evaluate(() => ({
+    attrs: Array.from(document.querySelectorAll('*')).reduce((n, el) => n + Array.from(el.attributes).filter(a => /^data-ind-/.test(a.name) && !/^data-ind-(ui|tone|hidden|kind|redirected)/.test(a.name)).length, 0),
+    stored: Object.keys(sessionStorage).concat(Object.keys(localStorage)).filter(k => /place/i.test(k)).length,
+  }));
+  check(S, 'the place is kept in memory: nothing about it is on the page or in the site\'s storage', marks.attrs === 0 && marks.stored === 0, JSON.stringify(marks));
+
+  await comeBackTo('li-3');
+  await page.waitForTimeout(500);
+  const back = await state();
+  check(S, 'coming back returns to the post you opened, not where the site put the page', back.mode === 'paged' && Math.abs(back.li2 - 53) < 3, JSON.stringify(back));
+  // The site moves the page once more while it settles.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(400);
+  const held = await state();
+  check(S, 'the page is held on the post while the site settles', Math.abs(held.li2 - 53) < 3 && held.place === 'returning', JSON.stringify(held));
+  await page.waitForTimeout(1800);
+  const done = await state();
+  check(S, 'then it lets go', done.place === 'returned' && Math.abs(done.li2 - 53) < 3, JSON.stringify(done));
+  await page.click('[data-ind-ui="skip"]');
+  await page.waitForFunction(() => Math.abs(document.getElementById('li-3').getBoundingClientRect().top - 53) < 3, null, { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const moved = await state();
+  check(S, 'after that the feed moves as before, and the place follows you', Math.abs(moved.li3 - 53) < 3 && moved.place === 'kept', JSON.stringify(moved));
+
+  // Your own scrolling ends the return at once.
+  await page.evaluate(() => window.__app.go('/third/status/3'));
+  await page.waitForTimeout(300);
+  await comeBackTo('li-1');
+  await page.mouse.move(200, 300);
+  await page.mouse.wheel(0, 1);
+  await page.waitForTimeout(150);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(700);
+  const yours = await state();
+  check(S, 'scrolling yourself ends the return, and the page stays where you put it', yours.place === 'kept' && Math.abs(yours.li3 - 53) > 100, JSON.stringify(yours));
+
+  // The site comes back without the post.
+  await page.evaluate(() => document.getElementById('li-2').scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.__app.go('/another/status/2'));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => new Promise(done => {
+    window.addEventListener('popstate', () => requestAnimationFrame(() => { document.getElementById('li-2').remove(); done(); }), { once: true });
+    history.back();
+  }));
+  await page.waitForTimeout(700);
+  const looking = await state();
+  await page.waitForTimeout(5000);
+  const lost = await state();
+  check(S, 'a post the site no longer has is looked for, then given up on', looking.place === 'returning' && lost.place === 'lost' && lost.mode === 'paged', JSON.stringify({ looking, lost }));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 // The other filters on the list timeline: tabs, ads, suggestions, trends,
 // Grok and Premium, counts.
 async function suiteList(browser, tag) {
@@ -396,6 +483,7 @@ async function suiteTabLoop(browser, tag) {
       await suitePaged(browser, tag);
       await suitePagedList(browser, tag);
       await suiteSweepPath(browser, tag);
+      await suitePagedPlace(browser, tag);
       await suiteList(browser, tag);
       await suiteTabLoop(browser, tag);
     } catch (e) {

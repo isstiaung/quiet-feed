@@ -42,7 +42,7 @@ Time Limit and One at a Time.
 | Hide Notification Badges | Hides red dots, unread counts and the count in the tab title. |
 | Stop Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | Off to start. Shows a stop screen after your chosen minutes per day. Messages stay open, and you can take 5 more minutes. |
-| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post. Skip moves on and Back returns to the post before (taking a skip back); Save presses Instagram's own bookmark on the post (or keeps the post in Rot Report instead, when Rot Report is recording the page: its extension in the browser, or reporting switched on in the app), then moves on, with an Undo button in the message for about five seconds. On a keyboard: → or J skips, ← or K goes back, S saves, U undoes. The buttons are light on a light page and dark on a dark one. |
+| One at a Time | Off to start. Shows one post per screen on your home feed, so each swipe moves one post. Skip moves on and Back returns to the post before (taking a skip back); Save presses Instagram's own bookmark on the post (or keeps the post in Rot Report instead, when Rot Report is recording the page: its extension in the browser, or reporting switched on in the app), then moves on, with an Undo button in the message for about five seconds. Open a post and come back, and you return to that post. On a keyboard: → or J skips, ← or K goes back, S saves, U undoes. The buttons are light on a light page and dark on a dark one. |
 
 ### X
 
@@ -57,7 +57,7 @@ Time Limit and One at a Time.
 | Hide Notification Badges | Hides unread counts and the count in the tab title. |
 | Stop Autoplay | Keeps videos paused until you tap them. |
 | Daily Time Limit | Off to start. A separate daily limit for X, with its own minutes. |
-| One at a Time | Off to start. Shows one post per screen on your home timeline. Skip moves on and Back returns to the post before (taking a skip back); Save presses the post's own bookmark where X shows one (or keeps the post in Rot Report instead, when Rot Report is recording the page: its extension in the browser, or reporting switched on in the app), then moves on, with an Undo button in the message for about five seconds. On a keyboard: → or J skips, ← or K goes back, S saves, U undoes. The buttons are light on a light page and dark on a dark one. |
+| One at a Time | Off to start. Shows one post per screen on your home timeline. Skip moves on and Back returns to the post before (taking a skip back); Save presses the post's own bookmark where X shows one (or keeps the post in Rot Report instead, when Rot Report is recording the page: its extension in the browser, or reporting switched on in the app), then moves on, with an Undo button in the message for about five seconds. Open a post and come back, and you return to that post. On a keyboard: → or J skips, ← or K goes back, S saves, U undoes. The buttons are light on a light page and dark on a dark one. |
 
 The extension's popup shows the settings for the site you are on (a switch
 at the top changes site), how many things each filter is hiding on the open
