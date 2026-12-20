@@ -298,6 +298,32 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     const declinedByRot = await saveOnX();
     check('when Rot Report is recording but can\'t take the post, Save presses the bookmark and says so', declinedByRot.mark === 'save' && declinedByRot.presses === 1 && /not in Rot Report/.test(declinedByRot.toast), JSON.stringify(declinedByRot));
 
+    // Undo on a save Rot Report kept: it is asked to take the same post back.
+    await worker.evaluate(() => { self.__sent = []; self.__reply = { ok: true }; });
+    await saveOnX();
+    const undoShown = await xPage.evaluate(() => !!document.querySelector('[data-ind-ui="toast-action"]'));
+    await xPage.click('[data-ind-ui="toast-action"]');
+    await xPage.waitForTimeout(900);
+    const undone = await xPage.evaluate(() => ({
+      mark: document.getElementById('cell-normal').getAttribute('data-ind-action'),
+      toast: ((document.querySelector('[data-ind-ui="toast"]') || {}).firstChild || {}).textContent || '',
+      presses: window.__saves || 0,
+    }));
+    const both = (await worker.evaluate(() => self.__sent)).map(m => m.message);
+    check('Undo asks Rot Report to take the same post back, and the post is no longer marked saved',
+      undoShown && both.length === 2 && both[0].type === 'save' && both[1].type === 'unsave' && both[1].item_id === both[0].item_id && both[1].url === both[0].url
+      && both[1].tabId === xTabId && both[1].platform === 'x' && undone.mark === null && undone.presses === 0 && /Save undone/.test(undone.toast), JSON.stringify({ undone, both }));
+    // An older Rot Report doesn't know the question and gives no answer.
+    await saveOnX();
+    await worker.evaluate(() => { self.__reply = undefined; });
+    await xPage.click('[data-ind-ui="toast-action"]');
+    await xPage.waitForTimeout(900);
+    const notUndone = await xPage.evaluate(() => ({
+      mark: document.getElementById('cell-normal').getAttribute('data-ind-action'),
+      toast: ((document.querySelector('[data-ind-ui="toast"]') || {}).firstChild || {}).textContent || '',
+    }));
+    check('when Rot Report can\'t take a save back, you are told and the post stays saved', notUndone.mark === 'save' && /Couldn't undo this save/.test(notUndone.toast), JSON.stringify(notUndone));
+
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {
     check('suite crashed', false, e.stack);

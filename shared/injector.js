@@ -46,6 +46,7 @@
   const FROM_ATTR = 'data-ind-redirected-from';
   const MODE_ATTR = 'data-ind-feed-mode';
   const ACTION_ATTR = 'data-ind-action';
+  const TONE_ATTR = 'data-ind-tone';
   // The address of a saved post, for Rot Report to keep as its link.
   const UNCLIP_ATTR = 'data-ind-unclip';
   const FEED_TOP_VAR = '--ind-feed-top';
@@ -108,6 +109,7 @@
   let skipEl = null;
   let saveEl = null;
   let backEl = null;
+  let hintPending = false;
   let feedTopEl = null;
   let toastTimer = null;
   let limitEl = null;
@@ -388,6 +390,7 @@
   function placeButtons() {
     if (!skipEl) return;
     measureFeedBottom();
+    applyTone();
     const height = skipEl.offsetHeight || 40;
     const lowest = root.innerHeight - Math.max(BUTTONS_LOWEST, feedBottomPx + 12) - height;
     let top = lowest;
@@ -562,8 +565,64 @@
   // answered, and what was done with the site's own save control.
   let lastSave = null;
   const SAVER_WAIT_MS = 3000;
-  function setSaver(fn) {
+  // A host that can also take a save back gives a second function for it;
+  // only then is Undo offered for a save the host kept.
+  let unsaver = null;
+  function setSaver(fn, undoFn) {
     saver = typeof fn === 'function' ? fn : null;
+    unsaver = saver && typeof undoFn === 'function' ? undoFn : null;
+  }
+
+  // The save that Undo would take back, while its message is showing:
+  // the post, and whether the host kept it or the site's control was pressed.
+  let lastSaved = null;
+  const UNDO_MS = 5000;
+
+  function offerUndo(message, item, how, ref) {
+    const offer = { item: item, how: how, ref: ref };
+    const result = lastSave;
+    lastSaved = offer;
+    if (result) result.undo = 'offered';
+    // When the message goes, the offer goes with it, unless a later save
+    // (of this post or another) has made its own offer since.
+    showToast(message, { label: 'Undo', onPress: undoSave, ms: UNDO_MS, onGone: () => {
+      if (lastSaved !== offer) return;
+      lastSaved = null;
+      if (result && result.undo === 'offered') result.undo = 'expired';
+    } });
+  }
+
+  // Takes the last save back: asks the host that kept it, or presses the
+  // site's own control again. Then the post is no longer marked as saved,
+  // and it is brought back on screen.
+  function undoSave() {
+    const last = lastSaved;
+    if (!last) return;
+    lastSaved = null;
+    const item = last.item;
+    const finish = ok => {
+      if (lastSave) lastSave.undo = ok ? 'done' : 'failed';
+      if (!ok) return showToast('Couldn\'t undo this save');
+      if (item.isConnected) {
+        if (item.getAttribute(ACTION_ATTR) === 'save') item.removeAttribute(ACTION_ATTR);
+        if (pagedOn()) {
+          clearTimeout(feedEndTimer);
+          feedEnd = 'open';
+          item.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }
+      }
+      showToast('Save undone');
+    };
+    if (last.how === 'site') {
+      const paged = plan.paged;
+      const control = item.isConnected && paged && paged.saved ? safe(() => item.querySelector(paged.saved)) : null;
+      if (!control) return finish(false);
+      (control.closest('button, [role="button"], a') || control).click();
+      return finish(true);
+    }
+    const ask = unsaver;
+    if (!ask) return finish(false);
+    Promise.resolve().then(() => ask(last.ref)).then(ok => finish(ok === true), () => finish(false));
   }
 
   // The address of one post and the site's id for it, from the first of the
@@ -611,8 +670,9 @@
       const paged = plan.paged;
       if (!saver) {
         const site = pressSiteSave(item, paged);
-        lastSave = { host: 'none', site: site };
+        lastSave = { host: 'none', site: site, undo: 'not-offered' };
         if (site === 'no-control') showToast('Couldn\'t find Save on this post');
+        if (site === 'pressed' && paged.saved) offerUndo('Saved', item, 'site', null);
         return site !== 'no-control';
       }
       // A post with no address of its own (an ad, say) is still offered,
@@ -622,23 +682,26 @@
       const bare = !ref.id;
       if (saving) return false;
       saving = item;
-      lastSave = { host: bare ? 'asked-no-address' : 'asked', site: 'not-tried' };
+      lastSave = { host: bare ? 'asked-no-address' : 'asked', site: 'not-tried', undo: 'not-offered' };
       let timer = null;
       const done = answer => {
         if (saving !== item) return;
         saving = null;
         clearTimeout(timer);
         if (answer === 'kept') {
-          lastSave = { host: 'kept', site: 'not-tried' };
-          showToast('Saved to Rot Report');
+          lastSave = { host: 'kept', site: 'not-tried', undo: 'not-offered' };
+          if (unsaver) offerUndo('Saved to Rot Report', item, 'host', { url: ref.url, id: ref.id, el: item });
+          else showToast('Saved to Rot Report');
         } else {
           const site = item.isConnected ? pressSiteSave(item, paged) : 'post-gone';
-          lastSave = { host: bare ? 'no-address' : answer, site: site };
+          lastSave = { host: bare ? 'no-address' : answer, site: site, undo: 'not-offered' };
           if (site === 'post-gone') return showToast('Couldn\'t save this post');
           if (site === 'no-control') {
             return showToast(answer === 'declined' ? 'Couldn\'t save this post to Rot Report' : 'Couldn\'t find Save on this post');
           }
-          if (answer === 'declined') showToast('Saved on the site, not in Rot Report');
+          const said = answer === 'declined' ? 'Saved on the site, not in Rot Report' : 'Saved';
+          if (site === 'pressed' && paged.saved) offerUndo(said, item, 'site', null);
+          else if (answer === 'declined') showToast(said);
         }
         if (pagedOn() && item.isConnected) moveOn(item, 'save');
       };
@@ -651,7 +714,7 @@
       return false;
     });
     // Nothing was on screen to save (or the feed isn't paged right now).
-    if (!reached && !saving) lastSave = { host: 'not-asked', site: 'no-post' };
+    if (!reached && !saving) lastSave = { host: 'not-asked', site: 'no-post', undo: 'not-offered' };
   }
 
   function pagedButton(label, name, right, describe, onPress) {
@@ -732,6 +795,13 @@
       }
       if (!on && backEl) { backEl.remove(); backEl = null; }
       if (on) placeButtons();
+      if (on && hintPending) {
+        hintPending = false;
+        const keys = safe(() => root.matchMedia('(hover: hover) and (pointer: fine)').matches);
+        const canSave = !!plan.paged.save;
+        showToast('One post at a time. Skip moves on, Back returns' + (canSave ? ', Save keeps the post' : '') + '.' +
+          (keys ? ' Keys: \u2192 skip, \u2190 back' + (canSave ? ', S save' : '') + '.' : ''), { ms: 7000 });
+      }
     });
   }
 
@@ -740,6 +810,7 @@
   const UI_BUTTONS = '[' + UI_ATTR + '="skip"], [' + UI_ATTR + '="save"], [' + UI_ATTR + '="back"]';
   const UI_CSS = '\n' +
     UI_BUTTONS.split(', ').map(b => b + ':hover').join(', ') + ' { background: #3a3a3a !important; }\n' +
+    UI_BUTTONS.split(', ').map(b => b + '[' + TONE_ATTR + '="light"]:hover').join(', ') + ' { background: #ececec !important; }\n' +
     UI_BUTTONS.split(', ').map(b => b + ':active').join(', ') + ' { transform: scale(0.96); }\n' +
     '[' + UI_ATTR + '] button:focus-visible, ' + UI_BUTTONS.split(', ').map(b => b + ':focus-visible').join(', ') +
     ' { outline: 2px solid #5eead4 !important; outline-offset: 2px; }';
@@ -1303,8 +1374,50 @@
 
   // ── Toast ──
 
-  function showToast(message) {
+  // The engine's own buttons and messages follow the page: dark on a dark
+  // page, light on a light one. The page's colour is its body's background;
+  // where that says nothing, the device's own light or dark setting.
+  const TONES = {
+    dark: { background: 'rgba(38, 38, 38, 0.94)', color: '#ffffff', border: '1px solid rgba(255, 255, 255, 0.28)' },
+    light: { background: 'rgba(255, 255, 255, 0.96)', color: '#0f1419', border: '1px solid rgba(0, 0, 0, 0.2)' },
+  };
+  let tone = 'dark';
+  let toneMeasuredAt = 0;
+  function measureTone() {
+    const now = Date.now();
+    if (now - toneMeasuredAt < 1000) return;
+    toneMeasuredAt = now;
+    let next = null;
+    for (const el of [document.body, document.documentElement]) {
+      const colour = el ? safe(() => getComputedStyle(el).backgroundColor) || '' : '';
+      const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?/.exec(colour);
+      if (!m) continue;
+      const alpha = m[4] === undefined ? 1 : (/%$/.test(m[4]) ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+      if (!(alpha >= 0.5)) continue;
+      next = 0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3] > 140 ? 'light' : 'dark';
+      break;
+    }
+    if (!next) next = safe(() => root.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    tone = next;
+  }
+  function applyTone() {
+    measureTone();
+    for (const el of [skipEl, saveEl, backEl, toastEl]) {
+      if (!el || el.getAttribute(TONE_ATTR) === tone) continue;
+      el.setAttribute(TONE_ATTR, tone);
+      Object.assign(el.style, TONES[tone]);
+    }
+  }
+
+  // `action` puts one button in the message ({ label, onPress }), keeps it
+  // up for `ms`, and calls `onGone` when the message goes or is replaced
+  // without the button having been pressed.
+  let toastGone = null;
+  function showToast(message, action) {
     if (!message) return;
+    const gone = toastGone;
+    toastGone = null;
+    if (gone) safe(gone);
     safe(() => {
       if (!toastEl || !toastEl.isConnected) {
         toastEl = makeEl('div', {
@@ -1340,11 +1453,34 @@
       const buttonsTop = skipEl && skipEl.isConnected ? skipEl.getBoundingClientRect().top : 0;
       toastEl.style.bottom = buttonsTop > 0 ? Math.round(root.innerHeight - buttonsTop + 12) + 'px' : '88px';
       toastEl.textContent = 'Quiet Feed: ' + message;
+      const pressable = !!(action && action.label);
+      toastEl.style.pointerEvents = pressable ? 'auto' : 'none';
+      if (pressable) {
+        const button = makeEl('button', {
+          marginLeft: '12px', padding: '4px 10px', border: '1px solid currentColor', borderRadius: '999px',
+          background: 'transparent', color: 'inherit', font: 'inherit', cursor: 'pointer', touchAction: 'manipulation',
+        }, action.label);
+        button.type = 'button';
+        button.setAttribute(UI_ATTR, 'toast-action');
+        button.addEventListener('click', e => {
+          e.stopPropagation();
+          toastGone = null;
+          clearTimeout(toastTimer);
+          if (toastEl) { toastEl.style.opacity = '0'; toastEl.style.pointerEvents = 'none'; }
+          safe(action.onPress);
+        });
+        toastEl.appendChild(button);
+      }
+      toastGone = (action && action.onGone) || null;
+      applyTone();
       toastEl.style.opacity = '1';
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
-        if (toastEl) toastEl.style.opacity = '0';
-      }, 2500);
+        if (toastEl) { toastEl.style.opacity = '0'; toastEl.style.pointerEvents = 'none'; }
+        const left = toastGone;
+        toastGone = null;
+        if (left) safe(left);
+      }, (action && action.ms) || 2500);
     });
   }
 
@@ -1591,7 +1727,31 @@
   // but only Enter or Space on a control is a request to play. Scrolling
   // with the arrows, Space or Page Down must not start every video that
   // scrolls into view.
+  // Keys for the paged feed, for a keyboard: → or J skips, ← or K goes
+  // back, S saves, U takes a save back while Undo is offered. Never while
+  // you are typing, and never with Ctrl, Alt, Cmd or Shift held.
+  const TYPING = 'input, textarea, select, video, audio, [contenteditable=""], [contenteditable="true"], ' +
+    '[role="textbox"], [role="slider"], [role="dialog"]';
+  function pagedKey(e) {
+    if (!e || !e.key || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return false;
+    if (!pagedOn() || limitShown || shieldOn) return false;
+    const on = e.target;
+    if (on && on.closest && on.closest(TYPING)) return false;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const act = key === 'ArrowRight' || key === 'j' ? skipItem
+      : key === 'ArrowLeft' || key === 'k' ? backItem
+        : key === 's' && saveEl ? saveItem
+          : key === 'u' && lastSaved ? undoSave
+            : null;
+    if (!act) return false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    act();
+    return true;
+  }
+
   function onKeydown(e) {
+    if (safe(() => pagedKey(e))) return;
     lastGesture = Date.now();
     const on = document.activeElement;
     const activates = e && (e.key === 'Enter' || e.key === ' ') && on && on !== document.body &&
@@ -1912,7 +2072,8 @@
       feedEnd: filters.length && pagedOn() ? feedEnd : 'open',
       backTo: filters.length && pagedOn() ? safe(() => { const items = pagedItems(); return backTarget(items, currentItem(items)); }) || 'none' : 'none',
       saveTo: saver ? 'host' : 'site',
-      lastSave: lastSave ? { host: lastSave.host, site: lastSave.site } : null,
+      lastSave: lastSave ? { host: lastSave.host, site: lastSave.site, undo: lastSave.undo } : null,
+      uiTone: tone,
       usageKept: usageStore ? 'host' : 'page',
       hiddenTotal,
       filters: filterStates,
@@ -2046,11 +2207,17 @@
   function updateFilters(enabledMap, settingsMap) {
     if (!filters.length) return;
     const before = stateKey();
+    const wasPaged = !!plan.paged;
     const autoplayWasBlocked = featureOn('pauseAutoplay');
     applyState(enabledMap, settingsMap);
     // The mobile app starts the engine twice per page load with the same
     // settings. Nothing changed, so there is nothing to redo.
     if (stateKey() === before) return;
+    // Switched on just now: say once what the buttons do, the next time the
+    // paged feed is on screen. Nothing is kept to remember it was said; a
+    // page that loads with the mode already on says nothing.
+    if (!wasPaged && plan.paged) hintPending = true;
+    if (!plan.paged) hintPending = false;
     injectCSS();
     refresh();
     if (featureOn('pauseAutoplay') && !autoplayWasBlocked) pauseAllMedia();
@@ -2082,6 +2249,9 @@
     if (toastEl) toastEl.remove();
     clearTimeout(feedEndTimer);
     feedEnd = 'open';
+    lastSaved = null;
+    toastGone = null;
+    hintPending = false;
     observer = null;
     headObserver = null;
     styleEl = null;

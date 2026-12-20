@@ -62,7 +62,8 @@ const text = (page, sel) => page.evaluate(s => {
 
 const toast = page => page.evaluate(() => {
   const el = document.querySelector('[data-ind-ui="toast"]');
-  return el && el.style.opacity === '1' ? el.textContent : null;
+  // The message is the first thing in it; a button (Undo) may follow.
+  return el && el.style.opacity === '1' ? el.firstChild.textContent : null;
 });
 
 /**

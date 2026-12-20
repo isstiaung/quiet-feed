@@ -11,6 +11,10 @@ like counts, app promos, notification badges, autoplay and the daily limit.
   bookmark and to Rot Report). It assumes a feed post is `main article` and
   that the page itself scrolls. Save assumes the bookmark under a post is an
   `svg` labelled "Save", which becomes "Remove" once saved.
+  Not yet seen on the live site: Back (how Instagram puts earlier posts
+  back when you scroll up is a guess), the keys, Undo (it presses the
+  "Remove" bookmark, or asks Rot Report to take the save back), and the
+  light look on a light page.
 - **Ads on the phone layout** are labelled "Ad", not "Sponsored" (seen in
   the Android app, 2026-12-20). The rule for that label is a guess from the
   outside: the page's markup could not be read there, only the label and

@@ -218,6 +218,42 @@ async function suitePaged(browser, tag) {
     reasons.other === true && typeof reasons.own === 'string' && reasons.own !== 'not-its-id' && /^kept(-on-second-look)?-under-collector-id$/.test(reasons.otherNote), JSON.stringify(reasons));
   check(S, 'a save of something the collector has no post for is turned down, with the reason kept',
     reasons.none === 'declined' && reasons.noneNote === 'not-a-post-to-collector', JSON.stringify(reasons));
+  // Undo: the engine gets one only from a collector that can take a save
+  // back (recordUnsave, core 0.1.9), and it is asked under the same id.
+  const undo = await page.evaluate(async script => {
+    const inj = window.__INSTA_INJECTOR;
+    const rr = window.__QF_RR;
+    const real = inj.setSaver;
+    let got = null;
+    inj.setSaver = (fn, undoFn) => { got = [fn, undoFn]; };
+    const own = Object.prototype.hasOwnProperty.call(rr, 'recordUnsave') || typeof rr.recordUnsave === 'function' ? rr.recordUnsave : undefined;
+    try { delete rr.recordUnsave; } catch (e) {}
+    const out = { removable: typeof rr.recordUnsave !== 'function' };
+    (0, eval)(script);
+    out.without = typeof got[1];
+    rr.recordUnsave = asked => { window.__unsaved = asked; return window.__unsaves; };
+    (0, eval)(script);
+    out.withIt = typeof got[1];
+    const el = document.querySelector('[data-testid="cellInnerDiv"]:has(article)');
+    const lastNote = () => { const m = window.__sent.filter(m => m.kind === 'save').pop(); return m ? m.how : null; };
+    out.id = (rr.itemFor(el) || {}).platform_item_id;
+    window.__unsaves = true;
+    out.yes = await got[1]({ id: 'not-its-id', url: 'https://x.com/someone/status/42', el });
+    out.asked = window.__unsaved;
+    out.yesNote = lastNote();
+    window.__unsaves = false;
+    out.no = await got[1]({ id: 'not-its-id', url: 'https://x.com/someone/status/42', el });
+    out.noNote = lastNote();
+    if (own) rr.recordUnsave = own; else delete rr.recordUnsave;
+    inj.setSaver = real;
+    (0, eval)(script);
+    return out;
+  }, bridge.buildCollectorScript(CONFIG, true));
+  check(S, 'the engine gets an Undo only from a collector that can take a save back',
+    (!undo.removable || undo.without !== 'function') && undo.withIt === 'function', JSON.stringify(undo));
+  check(S, 'Undo asks the collector to take back the save under its own id for the post, and tells the app how it went',
+    undo.yes === true && undo.asked && undo.asked.item_id === undo.id && typeof undo.asked.at === 'number' && undo.yesNote === 'undone'
+    && undo.no === false && undo.noNote === 'undo-refused', JSON.stringify(undo));
   // Stopped, the collector keeps nothing: Save goes back to the site.
   await page.evaluate(bridge.buildCollectorStopScript());
   await page.evaluate(() => { document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action')); document.getElementById('x-bookmark').setAttribute('data-testid', 'bookmark'); window.scrollTo(0, 0); });
