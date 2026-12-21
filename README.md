@@ -188,7 +188,9 @@ With it on, the app sends to the address you typed, and nowhere else:
 - the posts you see: who posted, the text (shortened by your server's
   settings), how long each was on screen, and whether you skipped, opened or
   saved it. A post you save with One at a Time is sent with its address and
-  the time you saved it, and the site's own bookmark is left alone;
+  the time you saved it, and the site's own bookmark is left alone. Pressing
+  the site's own bookmark button, in any mode, is sent as a save too, and
+  pressing it again as taking the save back;
 - what Quiet Feed hid: which filter, what kind of thing, the post's id and
   author. Never its text.
 

@@ -355,10 +355,11 @@ export class Reporter {
     const kept = this.buffer.add(record, this.tombstones());
     if (kept) this.changed();
     // A saved post is something you look for on the dashboard straight
-    // away, so it is sent now instead of at the next round. Later copies of
-    // the same save don't start another send.
-    if (kept && record.type === 'item' && typeof record.saved_at === 'number') {
-      const mark = String(record.id) + ':' + record.saved_at;
+    // away, so it is sent now instead of at the next round, and so is taking
+    // the save back. Later copies of the same one don't start another send.
+    const savedOrBack = typeof record.saved_at === 'number' ? record.saved_at : record.unsaved_at;
+    if (kept && record.type === 'item' && typeof savedOrBack === 'number') {
+      const mark = String(record.id) + ':' + savedOrBack;
       if (!this.savesSent.has(mark)) {
         if (this.savesSent.size >= 200) this.savesSent.clear();
         this.savesSent.add(mark);
