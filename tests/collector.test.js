@@ -44,6 +44,44 @@ const latest = (list, type) => {
   return Array.from(byId.values());
 };
 
+// The sites' own bookmark buttons, in the ordinary feed: pressing one is a
+// save, pressing it again takes the save back (collector 0.1.10).
+async function suiteOwnBookmark(browser, tag) {
+  const S = `${tag} collector and the site's own bookmark`;
+  const cases = [
+    ['x', `${X}/home`, '#x-bookmark', '1', null],
+    ['x', `${X}/home`, '#x-list-bookmark', '1', 'window.__listTimeline = true;'],
+    ['instagram', `${IG}/?variant=following`, '#save-normal', 'abc', null],
+  ];
+  for (const [site, url, button, id, before] of cases) {
+    const { context, page, errors } = await open(browser, site);
+    if (before) await context.addInitScript(before);
+    await gotoSafe(page, url);
+    // The mock's X buttons only go one way; the real ones go both.
+    if (site === 'x') await page.evaluate(b => {
+      const el = document.querySelector(b);
+      el.onclick = () => {
+        if (el.hasAttribute('aria-pressed')) el.setAttribute('aria-pressed', String(el.getAttribute('aria-pressed') !== 'true'));
+        else el.setAttribute('data-testid', el.getAttribute('data-testid') === 'bookmark' ? 'removeBookmark' : 'bookmark');
+      };
+    }, button);
+    await page.waitForTimeout(1200);
+    const post = async () => latest(await records(page), 'item').filter(i => i.platform_item_id === id).pop() || {};
+    const mode = await page.evaluate(() => window.__INSTA_INJECTOR.inspect().feedMode);
+    const seen = await post();
+    await page.locator(button).click();
+    await page.waitForTimeout(200);
+    const saved = await post();
+    check(S, `${button}: pressing it in the ordinary feed is a save`, mode === 'normal' && seen.saved_at === undefined && saved.action === 'save' && typeof saved.saved_at === 'number' && saved.id === seen.id, JSON.stringify({ mode, seen, saved }));
+    await page.locator(button).click();
+    await page.waitForTimeout(200);
+    const back = await post();
+    check(S, `${button}: pressing it again takes the save back`, back.action !== 'save' && back.saved_at === undefined && back.unsaved_at > saved.saved_at, JSON.stringify(back));
+    check(S, `${button}: no page errors`, errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+}
+
 async function suiteX(browser, tag) {
   const S = `${tag} collector on X`;
   const { context, page, errors } = await open(browser, 'x');
@@ -410,6 +448,7 @@ function unitScripts() {
     const browser = await type.launch();
     try {
       await suiteX(browser, tag);
+      await suiteOwnBookmark(browser, tag);
       await suitePaged(browser, tag);
       await suiteInstagram(browser, tag);
       await suiteOff(browser, tag);

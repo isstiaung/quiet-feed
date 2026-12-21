@@ -332,6 +332,12 @@ async function unitReporter() {
     server.calls.filter(c => c.url.endsWith('/ingest')).length === ingestSoFar && reporter.getState().waiting >= 1, String(reporter.getState().waiting));
   await reporter.sync(true);
 
+  sentSoFar = server.received.length;
+  reporter.accept(message({ ...savedPost, action: 'none', saved_at: undefined, unsaved_at: clock.now + 1 }), X_ORIGIN);
+  await settled();
+  const sentBack = server.received.slice(sentSoFar);
+  check(S, 'taking a save back is sent at once too', sentBack.length === 1 && sentBack[0].id === 'i2' && sentBack[0].unsaved_at === clock.now + 1 && reporter.getState().waiting === 0, JSON.stringify(sentBack));
+
   // Settings are refetched after six hours, with the ETag.
   const before = server.calls.filter(c => c.url.endsWith('/settings')).length;
   await reporter.sync();
