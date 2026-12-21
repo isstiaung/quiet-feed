@@ -13,6 +13,7 @@
  *   inspect()                                   snapshot of every state below
  *   setUsageStore(store)                        the host keeps today's count somewhere the site can't reach
  *   setSaver(fn)                                the host keeps saved posts itself: fn({ url, id }) -> Promise of true when kept
+ *   noteSaved(id)                               the host kept a post you saved with the site's own button: say so
  *   setForeground(on)                           the host app says whether the page is on screen
  *
  * The engine holds several small state machines. Each has named states that
@@ -710,6 +711,15 @@
       lastSaved = null;
       if (result && result.undo === 'offered') result.undo = 'expired';
     } });
+  }
+
+  // The host kept a post because you pressed the site's own save control, in
+  // any feed mode. Says so, unless the engine is saving a post itself or is
+  // offering Undo for this same one: that message says more. True if shown.
+  function noteSaved(id) {
+    if (!filters.length || saving || (lastSaved && lastSaved.id === id)) return false;
+    showToast('Saved to Rot Report');
+    return true;
   }
 
   // Takes the last save back: asks the host that kept it, or presses the
@@ -2445,7 +2455,7 @@
     cutoffs = [];
   }
 
-  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, setForeground, setSaver, setUsageStore };
+  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, noteSaved, setForeground, setSaver, setUsageStore };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

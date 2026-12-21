@@ -167,7 +167,9 @@ own.
 - When you press Save in One at a Time, the extension offers that post's
   address to the Rot Report extension, if you have it installed. That is a
   message between the two extensions on your computer; the website can't see
-  it, and nothing is sent if Rot Report isn't there.
+  it, and nothing is sent if Rot Report isn't there. The other way round,
+  Rot Report can tell Quiet Feed that it kept a post you bookmarked with the
+  site's own button, and Quiet Feed shows "Saved to Rot Report".
 - The app stores your choices on the device.
 - Today's count for the daily limit stays on your device. The extension
   keeps it in its own storage, where the site can't read or change it. The
@@ -190,7 +192,8 @@ With it on, the app sends to the address you typed, and nowhere else:
   saved it. A post you save with One at a Time is sent with its address and
   the time you saved it, and the site's own bookmark is left alone. Pressing
   the site's own bookmark button, in any mode, is sent as a save too, and
-  pressing it again as taking the save back;
+  pressing it again as taking the save back. "Saved to Rot Report" shows
+  when one was kept;
 - what Quiet Feed hid: which filter, what kind of thing, the post's id and
   author. Never its text.
 

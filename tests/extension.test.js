@@ -324,6 +324,29 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     }));
     check('when Rot Report can\'t take a save back, you are told and the post stays saved', notUndone.mark === 'save' && /Couldn't undo this save/.test(notUndone.toast), JSON.stringify(notUndone));
 
+    // The site's own bookmark, in the ordinary feed: Rot Report saves the post
+    // by itself and tells Quiet Feed, which says so on that tab.
+    await worker.evaluate(() => new Promise(done => chrome.storage.sync.get(['enabledFilters'], r => {
+      chrome.storage.sync.set({ enabledFilters: Object.assign({}, r.enabledFilters, { xPagedFeed: false }) }, done);
+    })));
+    await xPage.waitForTimeout(3000);
+    const tell = (message, from) => worker.evaluate(([m, id]) => new Promise(done => {
+      if (onRotReportMessage(m, { id: id || ROT_REPORT_ID }, done) !== true) setTimeout(() => done('ignored'), 50);
+    }), [message, from]);
+    const said = () => xPage.evaluate(() => {
+      const t = document.querySelector('[data-ind-ui="toast"]');
+      return { mode: document.documentElement.getAttribute('data-ind-feed-mode'), text: t && t.style.opacity === '1' ? t.textContent : null };
+    });
+    const stranger = await tell({ type: 'saved', tabId: xTabId, item_id: '1' }, 'a'.repeat(32));
+    const nonsense = await tell({ type: 'saved', tabId: 'x', item_id: '1' });
+    const quiet = await said();
+    check('only a proper message from Rot Report shows "Saved to Rot Report"', stranger === 'ignored' && nonsense.ok === false && quiet.text === null, JSON.stringify({ stranger, nonsense, quiet }));
+    const told = await tell({ type: 'saved', tabId: xTabId, item_id: '1' });
+    const shown = await said();
+    check('a post Rot Report kept from the site\'s own bookmark is announced in the ordinary feed', told.ok === true && shown.mode === null && shown.text === 'Quiet Feed: Saved to Rot Report', JSON.stringify({ told, shown }));
+    const elsewhere = await tell({ type: 'saved', tabId: 99999999, item_id: '1' });
+    check('a tab without Quiet Feed is answered with a no', elsewhere.ok === false, JSON.stringify(elsewhere));
+
     check('no page errors', errors.length === 0, errors.join(' | '));
   } catch (e) {
     check('suite crashed', false, e.stack);

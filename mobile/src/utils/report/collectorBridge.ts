@@ -173,10 +173,23 @@ if (${onSite(hostsOf(config))}) (function () {
 ${COLLECTOR_SOURCE}
       return RotReportCollector;
     })();
+    // A press on the site's own bookmark shows in the records as a save. You
+    // are told once per save: the same record comes again as it grows.
+    var told = {};
+    var tellSaved = function (record) {
+      try {
+        if (record.type !== 'item' || typeof record.saved_at !== 'number') return;
+        var mark = record.platform_item_id + ':' + record.saved_at;
+        if (told[mark]) return;
+        told[mark] = true;
+        var inj = window.__INSTA_INJECTOR;
+        if (inj && inj.noteSaved) inj.noteSaved(record.platform_item_id);
+      } catch (e) {}
+    };
     var collector = api.createCollector({
       source: 'quietfeed-android',
       deviceId: ${literal(config.deviceId)},
-      sink: function (record) { send({ rr: 1, kind: 'record', record: record }); },
+      sink: function (record) { send({ rr: 1, kind: 'record', record: record }); tellSaved(record); },
       settings: ${literal(config.settings)},
       definitions: ${literal(config.definitions)},
       hints: { windowFocused: ${onScreen ? 'true' : 'false'} }

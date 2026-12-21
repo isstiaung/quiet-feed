@@ -8,7 +8,7 @@ process.env.NODE_PATH = path.resolve(__dirname, '../mobile/node_modules');
 require('module').Module._initPaths();
 
 const { chromium, webkit } = require('playwright');
-const { IG, IG_URL, X, X_URL, serveFixture, serveXFixture, createReporter, gotoSafe, browsersToTest } = require('./helpers');
+const { IG, IG_URL, X, X_URL, serveFixture, serveXFixture, createReporter, gotoSafe, toast, browsersToTest } = require('./helpers');
 const { buildInjectScript } = require('./.compiled/utils/filterBridge.js');
 const bridge = require('./.compiled/utils/report/collectorBridge.js');
 const rot = require('./.compiled/generated/rotReport.js');
@@ -71,10 +71,16 @@ async function suiteOwnBookmark(browser, tag) {
     const seen = await post();
     await page.locator(button).click();
     await page.waitForTimeout(200);
+    const said = await toast(page);
     const saved = await post();
+    check(S, `${button}: and you are told Rot Report has it`, said === 'Quiet Feed: Saved to Rot Report', String(said));
+    await page.waitForTimeout(3000);
+    await post();
+    check(S, `${button}: once, not each time the record is sent again`, (await toast(page)) === null, String(await toast(page)));
     check(S, `${button}: pressing it in the ordinary feed is a save`, mode === 'normal' && seen.saved_at === undefined && saved.action === 'save' && typeof saved.saved_at === 'number' && saved.id === seen.id, JSON.stringify({ mode, seen, saved }));
     await page.locator(button).click();
     await page.waitForTimeout(200);
+    check(S, `${button}: taking it back does not say saved`, (await toast(page)) === null, String(await toast(page)));
     const back = await post();
     check(S, `${button}: pressing it again takes the save back`, back.action !== 'save' && back.saved_at === undefined && back.unsaved_at > saved.saved_at, JSON.stringify(back));
     check(S, `${button}: no page errors`, errors.length === 0, errors.join(' | '));
@@ -210,6 +216,8 @@ async function suitePaged(browser, tag) {
   const pressedAt = Date.now();
   await page.click('[data-ind-ui="save"]');
   await page.waitForTimeout(1200);
+  const offer = await page.evaluate(() => (document.querySelector('[data-ind-ui="toast"]') || {}).textContent);
+  check(S, 'Quiet Feed\'s own Save still says so with Undo', offer === 'Quiet Feed: Saved to Rot ReportUndo', String(offer));
   const savedItems = latest(await records(page), 'item').filter(i => i.action === 'save');
   check(S, 'a saved post is reported as saved', savedItems.length === 1 && savedItems[0].platform_item_id === '1', JSON.stringify(latest(await records(page), 'item').map(i => [i.platform_item_id, i.action])));
   const one = savedItems[0] || {};
