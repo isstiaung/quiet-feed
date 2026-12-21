@@ -233,6 +233,8 @@ function unitChecks() {
   const counting = view.statusCard('instagram', true, read);
   const reached = view.statusCard('instagram', true, view.readState(say({ ...honest, limit: { state: 'reached', usedSeconds: 1900, allowedSeconds: 1800 } }), 'instagram'));
   check(S, 'the card shows the count and today\'s minutes', counting.tone === 'live' && counting.number === '3' && counting.sub === '10 of 30 minutes used today' && Math.abs(counting.share - 1 / 3) < 0.001, JSON.stringify(counting));
+  const nearly = view.statusCard('instagram', true, view.readState(say({ ...honest, limit: { state: 'counting', usedSeconds: 1799, allowedSeconds: 1800 } }), 'instagram'));
+  check(S, 'a limit not reached yet is not shown as all used', nearly.sub === '29 of 30 minutes used today', String(nearly.sub));
   check(S, 'the card warns when today\'s minutes are used up', reached.tone === 'warn' && /used up/.test(reached.sub) && reached.share === 1, JSON.stringify(reached));
   const one = view.statusCard('instagram', true, view.readState(say({ ...honest, hiddenTotal: 1, limit: { state: 'off' } }), 'instagram'));
   check(S, 'one thing hidden reads as one thing', one.number === '1' && one.main === 'thing hidden on this page' && one.sub === null && one.share === null, JSON.stringify(one));

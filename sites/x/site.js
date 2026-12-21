@@ -68,7 +68,7 @@
       ],
       js: {
         textMatchers: [
-          { text: ['Ad', 'Promoted'], exact: true, context: 'article', action: 'hideCell' },
+          { text: ['Ad', 'Promoted'], exact: true, context: 'article', action: 'hideAdCell' },
         ],
       },
     },

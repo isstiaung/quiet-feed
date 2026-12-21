@@ -342,6 +342,23 @@ async function suiteReview(browser, tag) {
   await page.waitForTimeout(400);
   await expectHidden(S, page, '#post-sponsored', true);
 
+  // The "Suggested posts" heading is reused for something else: what came
+  // after it is shown again. Put back, it hides them again.
+  const heading = words => page.evaluate(w => { document.querySelector('#cutoff-heading span').firstChild.nodeValue = w; }, words);
+  await expectHidden(S, page, '#post-after-cutoff-1', true);
+  await heading('Posts from friends');
+  await page.waitForTimeout(400);
+  await expectHidden(S, page, '#cutoff-heading', false);
+  await expectHidden(S, page, '#post-after-cutoff-1', false);
+  await expectHidden(S, page, '#post-sponsored', true);
+  await heading('Suggested posts');
+  await page.waitForTimeout(400);
+  await expectHidden(S, page, '#post-after-cutoff-1', true);
+  // A heading the site took off the page changes nothing.
+  await page.evaluate(() => document.getElementById('cutoff-heading').remove());
+  await page.waitForTimeout(400);
+  await expectHidden(S, page, '#post-after-cutoff-1', true);
+
   // Showing an element again keeps what the site itself had set on it.
   await page.evaluate(() => {
     const a = document.createElement('a'); a.href = '/shop/'; a.id = 'site-hidden-shop'; a.textContent = 'Shop'; a.style.display = 'none';
@@ -562,7 +579,7 @@ async function suitePaged(browser, tag) {
   const refused = await state(0);
   check(S, 'when the host does not keep the post, Save presses the site\'s bookmark', refused.mark === 'save' && refused.offered.length === 1 && refused.presses === 1 && Math.abs(refused.nextTop) < 3, JSON.stringify(refused));
   check(S, 'the last save is reported: what the host said and what was done on the site',
-    kept.last && kept.last.host === 'kept' && kept.last.site === 'not-tried' && refused.last && refused.last.host === 'absent' && refused.last.site === 'pressed' && !/not in Rot Report/.test(await toast(page) || ''),
+    kept.last && kept.last.host === 'kept' && kept.last.site === 'not-tried' && refused.last && refused.last.host === 'absent' && refused.last.site === 'pressed' && !/on the site|Rot Report/.test(await toast(page) || ''),
     JSON.stringify([kept.last, refused.last]) + ' ' + await toast(page));
   // The host is keeping saves but couldn't take this one: the save goes to
   // the site, and you are told it did.
@@ -573,7 +590,7 @@ async function suitePaged(browser, tag) {
   await page.waitForTimeout(700);
   const declined = await state(0);
   check(S, 'when the host declines a post, Save presses the bookmark and says where the save went',
-    declined.mark === 'save' && declined.presses === 1 && declined.last.host === 'declined' && declined.last.site === 'pressed' && /Saved on the site, not in Rot Report/.test(await toast(page) || ''),
+    declined.mark === 'save' && declined.presses === 1 && declined.last.host === 'declined' && declined.last.site === 'pressed' && /Saved on the site$/.test(await toast(page) || ''),
     JSON.stringify(declined) + ' ' + await toast(page));
   // Declined, on a post with no bookmark: nothing was saved anywhere.
   await page.evaluate(ids => {

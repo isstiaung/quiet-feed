@@ -291,12 +291,12 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     check('nothing about the save is written on the page', keptByRot.written === 0, String(keptByRot.written));
     await worker.evaluate(() => { self.__sent = []; self.__reply = { ok: false, reason: 'unpaired' }; });
     const refusedByRot = await saveOnX();
-    check('when Rot Report is not set up, Save presses the site\'s bookmark and says nothing of Rot Report', refusedByRot.mark === 'save' && refusedByRot.presses === 1 && !/not in Rot Report/.test(refusedByRot.toast) && (await worker.evaluate(() => self.__sent.length)) === 1, JSON.stringify(refusedByRot));
+    check('when Rot Report is not set up, Save presses the site\'s bookmark and says nothing of Rot Report', refusedByRot.mark === 'save' && refusedByRot.presses === 1 && !/on the site|Rot Report/.test(refusedByRot.toast) && (await worker.evaluate(() => self.__sent.length)) === 1, JSON.stringify(refusedByRot));
     // Rot Report is recording but couldn't take this post: the save still
     // goes to the site, and you are told it did.
     await worker.evaluate(() => { self.__sent = []; self.__reply = { ok: false, reason: 'unknown_item' }; });
     const declinedByRot = await saveOnX();
-    check('when Rot Report is recording but can\'t take the post, Save presses the bookmark and says so', declinedByRot.mark === 'save' && declinedByRot.presses === 1 && /not in Rot Report/.test(declinedByRot.toast), JSON.stringify(declinedByRot));
+    check('when Rot Report is recording but can\'t take the post, Save presses the bookmark and says so', declinedByRot.mark === 'save' && declinedByRot.presses === 1 && /Saved on the site(Undo)?$/.test(declinedByRot.toast), JSON.stringify(declinedByRot));
 
     // Undo on a save Rot Report kept: it is asked to take the same post back.
     await worker.evaluate(() => { self.__sent = []; self.__reply = { ok: true }; });
