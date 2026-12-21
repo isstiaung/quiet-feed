@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Quiet Feed",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "description": "Removes reels, ads, suggestions, trends and other distractions from Instagram and X, with an optional daily time limit.",
   "permissions": [
     "storage",
