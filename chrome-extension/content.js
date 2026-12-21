@@ -84,8 +84,13 @@
     begin();
   });
 
-  // The popup asks what the engine is doing on this tab.
+  // The popup asks what the engine is doing on this tab; the background
+  // worker passes on that Rot Report kept a post.
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message && message.type === 'quiet-feed:saved') {
+      sendResponse(injector.noteSaved(message.id));
+      return;
+    }
     if (!message || message.type !== 'quiet-feed:inspect') return;
     sendResponse(injector.inspect());
   });

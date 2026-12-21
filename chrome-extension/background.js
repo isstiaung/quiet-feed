@@ -80,3 +80,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   return true;
 });
+
+// Rot Report saves a post by itself when you press the site's own bookmark.
+// It says so here, { type: 'saved', tabId, item_id }, and the page shows a
+// message. Only Rot Report is listened to, and only the post's id is passed
+// on. Answers { ok: true } when the message was shown.
+function onRotReportMessage(message, sender, sendResponse) {
+  if (!sender || sender.id !== ROT_REPORT_ID || !message || message.type !== 'saved') return;
+  if (!Number.isInteger(message.tabId) || typeof message.item_id !== 'string' || !message.item_id) {
+    sendResponse({ ok: false });
+    return;
+  }
+  chrome.tabs.sendMessage(message.tabId, { type: 'quiet-feed:saved', id: message.item_id }, { frameId: 0 }, (shown) => {
+    // No answer: Quiet Feed isn't running in that tab.
+    sendResponse({ ok: !chrome.runtime.lastError && shown === true });
+  });
+  return true;
+}
+chrome.runtime.onMessageExternal.addListener(onRotReportMessage);
