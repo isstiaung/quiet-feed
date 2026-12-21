@@ -629,7 +629,7 @@
       ],
       js: {
         textMatchers: [
-          { text: ['Ad', 'Promoted'], exact: true, context: 'article', action: 'hideCell' },
+          { text: ['Ad', 'Promoted'], exact: true, context: 'article', action: 'hideAdCell' },
         ],
       },
     },
@@ -814,11 +814,24 @@
 (function (root) {
   'use strict';
 
+  // An X timeline item, or the post itself outside a timeline.
+  function cellOf(el) {
+    return el.closest('[data-testid="cellInnerDiv"]') || el.closest('main ul > li') || el.closest('article');
+  }
+
+  // What someone wrote: the older layout names it, and both layouts give it
+  // the language it is in.
+  const WRITTEN = '[data-testid="tweetText"], [id$="-text"], article [lang]';
+
   root.__QUIET_FEED.defineHooks('x', {
     actions: {
-      // An X timeline item, or the post itself outside a timeline.
       hideCell(el, rule, api) {
-        api.hide(el.closest('[data-testid="cellInnerDiv"]') || el.closest('main ul > li') || el.closest('article'));
+        api.hide(cellOf(el));
+      },
+      // The label "Ad" or "Promoted". A post can say just that one word, so
+      // the label counts only outside what the person wrote.
+      hideAdCell(el, rule, api) {
+        if (!el.closest(WRITTEN)) api.hide(cellOf(el));
       },
     },
   });

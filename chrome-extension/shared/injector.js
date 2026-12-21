@@ -538,7 +538,11 @@
     return at === -1 ? null : items[at + 1] || null;
   }
 
+  // Goes up with every move the buttons make, so a save that was slow to be
+  // answered can tell whether you have moved on since.
+  let moves = 0;
   function moveOn(current, action) {
+    moves++;
     current.setAttribute(ACTION_ATTR, action);
     clearTimeout(feedEndTimer);
     const next = nextAfter(current);
@@ -584,6 +588,7 @@
     const current = currentItem(items);
     const target = backTarget(items, current);
     if (target === 'none') return;
+    moves++;
     clearTimeout(feedEndTimer);
     feedEnd = 'open';
     if (target === 'post') {
@@ -681,8 +686,20 @@
   let lastSaved = null;
   const UNDO_MS = 5000;
 
-  function offerUndo(message, item, how, ref) {
-    const offer = { item: item, how: how, ref: ref };
+  // A site reuses elements: the box that held the post you saved may hold
+  // another a moment later. These find the saved post by the site's id for
+  // it: in the same box, in another, or (null) no longer on the page.
+  function idOf(item) {
+    const ref = plan.paged ? safe(() => itemRef(item)) : null;
+    return ref ? ref.id : null;
+  }
+  function findPost(item, id) {
+    if (item.isConnected && idOf(item) === id) return item;
+    return (id && plan.paged && pagedItems().find(el => idOf(el) === id)) || null;
+  }
+
+  function offerUndo(message, item, how, ref, id) {
+    const offer = { item: item, how: how, ref: ref, id: id };
     const result = lastSave;
     lastSaved = offer;
     if (result) result.undo = 'offered';
@@ -702,11 +719,11 @@
     const last = lastSaved;
     if (!last) return;
     lastSaved = null;
-    const item = last.item;
+    const item = findPost(last.item, last.id);
     const finish = ok => {
       if (lastSave) lastSave.undo = ok ? 'done' : 'failed';
       if (!ok) return showToast('Couldn\'t undo this save');
-      if (item.isConnected) {
+      if (item && item.isConnected) {
         if (item.getAttribute(ACTION_ATTR) === 'save') item.removeAttribute(ACTION_ATTR);
         if (pagedOn()) {
           clearTimeout(feedEndTimer);
@@ -718,14 +735,17 @@
     };
     if (last.how === 'site') {
       const paged = plan.paged;
-      const control = item.isConnected && paged && paged.saved ? safe(() => item.querySelector(paged.saved)) : null;
+      const control = item && paged && paged.saved ? safe(() => item.querySelector(paged.saved)) : null;
       if (!control) return finish(false);
       (control.closest('button, [role="button"], a') || control).click();
       return finish(true);
     }
     const ask = unsaver;
     if (!ask) return finish(false);
-    Promise.resolve().then(() => ask(last.ref)).then(ok => finish(ok === true), () => finish(false));
+    // The host may go by the element, so it is given the one that holds the
+    // saved post now, or none.
+    const ref = Object.assign({}, last.ref, { el: item });
+    Promise.resolve().then(() => ask(ref)).then(ok => finish(ok === true), () => finish(false));
   }
 
   // The address of one post and the site's id for it, from the first of the
@@ -763,7 +783,9 @@
   // says it kept the post (`true`). If the host says no, fails, or hasn't
   // answered in three seconds, Save presses the site's control, so a save is
   // never lost. A host that is keeping saves but couldn't take this one
-  // answers `'declined'`, and then you are told where the save went instead.
+  // answers `'declined'`, and then you are told where the save went. The
+  // message doesn't say the host has no copy: Rot Report also notices the
+  // site's own control being pressed, and may have it after all.
   // Without such a host Save presses the site's control at once. Every press
   // ends in something you can see, and in `lastSave`.
   function saveItem() {
@@ -775,7 +797,7 @@
         const site = pressSiteSave(item, paged);
         lastSave = { host: 'none', site: site, undo: 'not-offered' };
         if (site === 'no-control') showToast('Couldn\'t find Save on this post');
-        if (site === 'pressed' && paged.saved) offerUndo('Saved', item, 'site', null);
+        if (site === 'pressed' && paged.saved) offerUndo('Saved', item, 'site', null, idOf(item));
         return site !== 'no-control';
       }
       // A post with no address of its own (an ad, say) is still offered,
@@ -783,8 +805,12 @@
       // didn't take this one and you are told where the save went.
       const ref = itemRef(item) || { url: null, id: null };
       const bare = !ref.id;
-      if (saving) return false;
+      if (saving) {
+        showToast(saving === item ? 'Still saving this post' : 'Still saving the last post');
+        return false;
+      }
       saving = item;
+      const movesBefore = moves;
       lastSave = { host: bare ? 'asked-no-address' : 'asked', site: 'not-tried', undo: 'not-offered' };
       let timer = null;
       const done = answer => {
@@ -793,20 +819,25 @@
         clearTimeout(timer);
         if (answer === 'kept') {
           lastSave = { host: 'kept', site: 'not-tried', undo: 'not-offered' };
-          if (unsaver) offerUndo('Saved to Rot Report', item, 'host', { url: ref.url, id: ref.id, el: item });
+          if (unsaver) offerUndo('Saved to Rot Report', item, 'host', { url: ref.url, id: ref.id }, ref.id);
           else showToast('Saved to Rot Report');
         } else {
-          const site = item.isConnected ? pressSiteSave(item, paged) : 'post-gone';
+          const now = findPost(item, ref.id);
+          const site = now ? pressSiteSave(now, paged) : 'post-gone';
           lastSave = { host: bare ? 'no-address' : answer, site: site, undo: 'not-offered' };
           if (site === 'post-gone') return showToast('Couldn\'t save this post');
           if (site === 'no-control') {
             return showToast(answer === 'declined' ? 'Couldn\'t save this post to Rot Report' : 'Couldn\'t find Save on this post');
           }
-          const said = answer === 'declined' ? 'Saved on the site, not in Rot Report' : 'Saved';
-          if (site === 'pressed' && paged.saved) offerUndo(said, item, 'site', null);
+          const said = answer === 'declined' ? 'Saved on the site' : 'Saved';
+          if (site === 'pressed' && paged.saved) offerUndo(said, now, 'site', null, ref.id);
           else if (answer === 'declined') showToast(said);
         }
-        if (pagedOn() && item.isConnected) moveOn(item, 'save');
+        const post = findPost(item, ref.id);
+        if (!pagedOn() || !post) return;
+        // Moved on while the host was answering: stay where you are now.
+        if (moves === movesBefore && currentItem(pagedItems()) === post) moveOn(post, 'save');
+        else post.setAttribute(ACTION_ATTR, 'save');
       };
       timer = setTimeout(() => done('timeout'), SAVER_WAIT_MS);
       const ask = saver;
@@ -1229,7 +1260,7 @@
         // load later. Posts before it are left alone.
         if (!el.closest('main, [role="main"]')) break;
         hide(feedItem(el) || parentContainer(el));
-        cutoffs.push({ marker: el, filterId: rule.filterId });
+        cutoffs.push({ marker: el, filterId: rule.filterId, posts: new Set() });
         break;
       default: {
         // An action the site added in its hooks.js.
@@ -1252,9 +1283,30 @@
         // 4 = Node.DOCUMENT_POSITION_FOLLOWING
         if (!post.hasAttribute(HIDDEN_ATTR) && (cutoff.marker.compareDocumentPosition(post) & 4)) {
           withFilter(cutoff.filterId, () => hide(post));
+          cutoff.posts.add(post);
         }
       });
     }
+  }
+
+  // The heading of a cutoff changed in place: it may be a heading no longer.
+  // The cutoff goes, and the posts it hid are shown and handed back to be
+  // judged again. If the heading still says the same, it makes a new cutoff
+  // in the same pass. (A heading taken off the page changes nothing: a site
+  // drops what has scrolled away, and the posts after it stay hidden.)
+  function dropCutoffsIn(el) {
+    const freed = [];
+    cutoffs = cutoffs.filter(cutoff => {
+      if (!el.contains(cutoff.marker)) return true;
+      cutoff.posts.forEach(post => {
+        if (!post.isConnected || !post.hasAttribute(HIDDEN_ATTR)) return;
+        reveal(post);
+        forget(post);
+        freed.push(post);
+      });
+      return false;
+    });
+    return freed;
   }
 
   // ── Filtering passes ──
@@ -1371,6 +1423,7 @@
       roots.forEach(el => {
         const hidden = el.closest('[' + HIDDEN_ATTR + ']');
         if (!hidden) { judged.add(el); return; }
+        dropCutoffsIn(hidden).forEach(post => judged.add(post));
         reveal(hidden);
         forget(hidden);
         judged.add(hidden);
@@ -1518,6 +1571,13 @@
   // up for `ms`, and calls `onGone` when the message goes or is replaced
   // without the button having been pressed.
   let toastGone = null;
+  // Out of sight, and out of reach of the keyboard and screen readers too.
+  function hideToast() {
+    if (!toastEl) return;
+    toastEl.style.opacity = '0';
+    toastEl.style.visibility = 'hidden';
+    toastEl.style.pointerEvents = 'none';
+  }
   function showToast(message, action) {
     if (!message) return;
     const gone = toastGone;
@@ -1545,7 +1605,7 @@
           font: '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
           boxShadow: '0 4px 16px rgba(0, 0, 0, 0.25)',
           pointerEvents: 'none',
-          transition: 'opacity 0.2s',
+          transition: 'opacity 0.2s, visibility 0.2s',
           opacity: '0',
           textAlign: 'center',
         });
@@ -1571,17 +1631,18 @@
           e.stopPropagation();
           toastGone = null;
           clearTimeout(toastTimer);
-          if (toastEl) { toastEl.style.opacity = '0'; toastEl.style.pointerEvents = 'none'; }
+          hideToast();
           safe(action.onPress);
         });
         toastEl.appendChild(button);
       }
       toastGone = (action && action.onGone) || null;
       applyTone();
+      toastEl.style.visibility = 'visible';
       toastEl.style.opacity = '1';
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => {
-        if (toastEl) { toastEl.style.opacity = '0'; toastEl.style.pointerEvents = 'none'; }
+        hideToast();
         const left = toastGone;
         toastGone = null;
         if (left) safe(left);
@@ -1839,11 +1900,14 @@
   // you are typing, and never with Ctrl, Alt, Cmd or Shift held.
   const TYPING = 'input, textarea, select, video, audio, [contenteditable=""], [contenteditable="true"], ' +
     '[role="textbox"], [role="slider"], [role="dialog"]';
+  // Controls the arrow keys already move about in.
+  const ARROWS = '[role="tablist"], [role="menu"], [role="listbox"], [role="radiogroup"]';
   function pagedKey(e) {
     if (!e || !e.key || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return false;
     if (!pagedOn() || limitShown || shieldOn) return false;
     const on = e.target;
     if (on && on.closest && on.closest(TYPING)) return false;
+    if (/^Arrow/.test(e.key) && on && on.closest && on.closest(ARROWS)) return false;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const act = key === 'ArrowRight' || key === 'j' ? skipItem
       : key === 'ArrowLeft' || key === 'k' ? backItem
@@ -1970,7 +2034,8 @@
   }
 
   function minutesText(seconds) {
-    const minutes = Math.max(1, Math.round(seconds / 60));
+    // Whole minutes, rounded down, as the settings show them.
+    const minutes = Math.max(1, Math.floor(seconds / 60));
     return minutes + (minutes === 1 ? ' minute' : ' minutes');
   }
 

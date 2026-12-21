@@ -4,15 +4,21 @@ Covers x.com and twitter.com: the Following tab, ads, Who to follow, trends,
 Grok and Premium, engagement counts, notification badges, autoplay and the
 daily limit.
 
-- **Last checked on the live site:** never. Every rule here is unverified.
-  They rely on X's `data-testid` hooks (`cellInnerDiv`, `placementTracking`,
-  `UserCell`, `trend`, `sidebarColumn`) and the tab list's labels.
+- **Last checked on the live site:** 2026-12-19, in the Android app (1.3.3):
+  the feed is filtered. The rules were not checked one by one. They rely on
+  X's `data-testid` hooks (`cellInnerDiv`, `placementTracking`, `UserCell`,
+  `trend`, `sidebarColumn`), the tab list's labels and, for the list layout
+  (seen on x.com, December 2026), ids and `aria-label`s.
 - **Hooks:** `hideCell` hides a timeline cell, or the post itself outside a
-  timeline.
+  timeline. `hideAdCell` does so for the label "Ad" or "Promoted", unless the
+  word is in what the person wrote (`tweetText`, an id ending in `-text`, or
+  an element with a `lang`). That the label itself is never in one of those
+  is a guess: if ads come back, look there first.
 - **Tests:** `site.test.js`, against `fixtures/mock.html`, in Chromium and
   WebKit.
-- **One at a Time** (off by default) has never run on the live site, and is
-  the least certain rule here. X positions its timeline cells itself as you
+- **One at a Time** (off by default): seen working in the Android app on
+  2026-12-20 (Skip, Back, Save to Rot Report, Undo). The keys and the light
+  look are not yet seen on the live site. X positions its timeline cells itself as you
   scroll; the mode stretches each cell that holds a post to a full screen and
   relies on X measuring the cell again. If the timeline overlaps or jumps,
   that assumption is wrong.

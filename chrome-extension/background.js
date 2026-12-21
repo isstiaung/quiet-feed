@@ -71,7 +71,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (undo) return sendResponse(false);
       // Switched off or never set up is your own choice, so that is quiet
       // too. Anything else is Rot Report failing to take a post it should
-      // have, and the page tells you the save went to the site instead.
+      // have, and the page tells you the save went to the site.
       sendResponse(QUIET_REASONS.indexOf(reply.reason) === -1 ? 'declined' : false);
     });
   } catch (e) {

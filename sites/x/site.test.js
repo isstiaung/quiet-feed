@@ -212,6 +212,107 @@ async function suitePaged(browser, tag) {
   await context.close();
 }
 
+// A feed of plain numbered posts, for what depends on which post is which.
+async function suiteReview(browser, tag) {
+  const S = `${tag} x review`;
+  const { context, page, errors } = await newPage(browser);
+  await gotoSafe(page, `${X}/home`);
+
+  // A friend's post can be the one word an ad's label is.
+  await page.evaluate(() => {
+    const feed = document.querySelector('[aria-label="Timeline: Your Home Timeline"]');
+    const add = (id, inside) => feed.insertAdjacentHTML('beforeend', `<div data-testid="cellInnerDiv" id="${id}"><article data-testid="tweet"><a href="/friend/status/7"><time>1h</time></a>${inside}</article></div>`);
+    add('says-promoted', '<div data-testid="tweetText"><span>Promoted</span></div>');
+    add('says-ad', '<div lang="en"><span>Ad</span></div>');
+    add('is-ad', '<div data-testid="tweetText" lang="en"><span>buy this</span></div><div><span>Ad</span></div>');
+  });
+  await page.waitForTimeout(400);
+  await expectHidden(S, page, '#says-promoted', false);
+  await expectHidden(S, page, '#says-ad', false);
+  await expectHidden(S, page, '#is-ad', true);
+
+  await page.evaluate(() => {
+    window.__pressed = [];
+    window.__press = b => {
+      window.__pressed.push(b.closest('article').querySelector('a').getAttribute('href').split('/').pop());
+      b.setAttribute('data-testid', b.getAttribute('data-testid') === 'bookmark' ? 'removeBookmark' : 'bookmark');
+    };
+    window.__post = n => `<article data-testid="tweet"><a href="/u/status/${n}"><time>1h</time></a><div data-testid="tweetText">post ${n}</div><button data-testid="bookmark" onclick="__press(this)">b</button></article>`;
+    document.querySelector('[aria-label="Timeline: Your Home Timeline"]').innerHTML =
+      [1, 2, 3, 4, 5, 6].map(n => `<div data-testid="cellInnerDiv" id="n${n}">${window.__post(n)}</div>`).join('');
+    window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: true }, {});
+    window.scrollTo(0, 0);
+  });
+  const at = (id, timeout = 4000) => page.waitForFunction(i => Math.abs(document.getElementById(i).getBoundingClientRect().top) < 3, id, { timeout }).then(() => true, () => false);
+  const show = async id => {
+    await page.evaluate(i => {
+      document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
+      document.getElementById(i).scrollIntoView({ block: 'start', behavior: 'instant' });
+    }, id);
+    await at(id);
+    await page.waitForTimeout(300);
+  };
+
+  // X puts another post in the box of the one you saved, before Undo.
+  await show('n1');
+  await page.click('[data-ind-ui="save"]');
+  await at('n2');
+  await page.evaluate(() => { document.getElementById('n1').innerHTML = window.__post(99).replace('"bookmark"', '"removeBookmark"'); });
+  await page.click('[data-ind-ui="toast-action"]');
+  await page.waitForTimeout(300);
+  const gone = await page.evaluate(() => ({ pressed: window.__pressed, undo: window.__INSTA_INJECTOR.inspect().lastSave.undo }));
+  check(S, 'Undo never presses the bookmark of another post in the same box', gone.pressed.join() === '1' && gone.undo === 'failed' && /Couldn't undo/.test(await toast(page) || ''), JSON.stringify(gone));
+  // The saved post is in another box now: Undo finds it there.
+  await page.evaluate(() => { window.__pressed = []; });
+  await show('n2');
+  await page.click('[data-ind-ui="save"]');
+  await at('n3');
+  await page.evaluate(() => {
+    document.getElementById('n1').innerHTML = document.getElementById('n2').innerHTML;
+    document.getElementById('n2').innerHTML = window.__post(98);
+  });
+  await page.click('[data-ind-ui="toast-action"]');
+  await page.waitForTimeout(300);
+  const found = await page.evaluate(() => ({ pressed: window.__pressed, undo: window.__INSTA_INJECTOR.inspect().lastSave.undo }));
+  check(S, 'Undo finds the saved post in its new box', found.pressed.join() === '2,2' && found.undo === 'done', JSON.stringify(found));
+
+  // A message that has gone can't be reached by keyboard.
+  const faded = await page.waitForFunction(() => {
+    const t = document.querySelector('[data-ind-ui="toast"]');
+    return t.style.opacity === '0' && getComputedStyle(t).visibility === 'hidden';
+  }, null, { timeout: 7000 }).then(() => true, () => false);
+  check(S, 'a message that has gone is out of the keyboard\'s reach', faded, 'still visible to the keyboard');
+
+  // A host slow to answer: you have moved on, and are not pulled back.
+  await page.evaluate(() => {
+    window.__INSTA_INJECTOR.setSaver(() => new Promise(done => { window.__answer = done; }), () => Promise.resolve(true));
+  });
+  await show('n3');
+  await page.click('[data-ind-ui="save"]');
+  await page.click('[data-ind-ui="skip"]');
+  await at('n4');
+  await page.waitForTimeout(300);
+  await page.click('[data-ind-ui="save"]');
+  check(S, 'a second Save while the first is asked about says so', /Still saving the last post/.test(await toast(page) || ''), await toast(page));
+  await page.click('[data-ind-ui="skip"]');
+  await at('n5');
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.__answer(true));
+  await page.waitForTimeout(700);
+  const stayed = await page.evaluate(() => ({ top: Math.round(document.getElementById('n5').getBoundingClientRect().top), mark: document.getElementById('n3').getAttribute('data-ind-action'), host: window.__INSTA_INJECTOR.inspect().lastSave.host }));
+  check(S, 'a slow answer to Save leaves you where you have moved on to', Math.abs(stayed.top) < 3 && stayed.mark === 'save' && stayed.host === 'kept', JSON.stringify(stayed));
+
+  // The arrow keys belong to the tabs while you are on them; J still skips.
+  const keys = await page.evaluate(() => {
+    const tab = document.getElementById('x-tab-following');
+    const press = key => { const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }); tab.dispatchEvent(e); return e.defaultPrevented; };
+    return { arrow: press('ArrowRight'), j: press('j') };
+  });
+  check(S, 'arrow keys on the site\'s tabs are left to the site', keys.arrow === false && keys.j === true, JSON.stringify(keys));
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 // One at a Time on the list timeline X serves since late 2026, where X
 // places every post itself.
 async function suitePagedList(browser, tag) {
@@ -504,6 +605,7 @@ async function suiteTabLoop(browser, tag) {
       await suiteX(browser, tag);
       await suitePaged(browser, tag);
       await suitePagedList(browser, tag);
+      await suiteReview(browser, tag);
       await suiteSweepPath(browser, tag);
       await suitePagedPlace(browser, tag);
       await suiteList(browser, tag);

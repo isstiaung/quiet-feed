@@ -14,6 +14,7 @@
   --track: #8f8f8f;
   --knob: #ffffff;
   --seg: #e6e6e2;
+  --seg-on: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -32,6 +33,7 @@
     --track: #6e6e74;
     --knob: #ffffff;
     --seg: #2e2e32;
+    --seg-on: #55555c;
   }
 }
 
@@ -114,7 +116,7 @@ h1 {
 }
 
 .site-tab[aria-selected="true"] {
-  background: var(--surface);
+  background: var(--seg-on);
   color: var(--text);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
 }
