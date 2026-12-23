@@ -223,10 +223,16 @@
         stretch: '> *',
         path: /^\/home\/?$/,
         // The bookmark under a post, where X shows one. What it is called
-        // once a post is saved is a guess until someone checks it.
-        save: 'button[aria-label="Bookmark"]:not([aria-pressed="true"]), [data-testid="bookmark"]',
-        saved: 'button[aria-label="Remove bookmark"], button[aria-label="Bookmarked"], ' +
-          'button[aria-label="Bookmark"][aria-pressed="true"], [data-testid="removeBookmark"]',
+        // once a post is saved is a guess until someone checks it, so the
+        // guesses are wide and the same as Rot Report's (its x definition
+        // 2026.12.23-1): pressed, or a label that has "Bookmarked" in it
+        // ("12 Bookmarks. Bookmarked") or starts with "Remove". The engine
+        // looks for a saved one first, so the wider save rule can't unsave.
+        save: 'button[aria-label="Bookmark"]:not([aria-pressed="true"]), [data-testid="bookmark"], ' +
+          '[data-engagement-action="bookmark"] button',
+        saved: 'button[aria-label*="Bookmarked"], button[aria-label^="Remove"][aria-label*="ookmark"], ' +
+          'button[aria-label="Bookmark"][aria-pressed="true"], [data-testid="removeBookmark"], ' +
+          '[data-engagement-action="bookmark"] button:is([aria-pressed="true"], [aria-label^="Remove"])',
         // The post's own page. The list layout puts a hidden link first in
         // each post; the older layout has the link around the post's time.
         link: ['a[href*="/status/"][aria-hidden="true"]', 'a[href*="/status/"]:has(time)', 'a[href*="/status/"]'],
