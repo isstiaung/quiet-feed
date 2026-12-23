@@ -14,6 +14,8 @@ const { buildInjectScript } = filterBridge;
 const bridge = require('./.compiled/utils/report/collectorBridge.js');
 const rot = require('./.compiled/generated/rotReport.js');
 const mobile = require('./.compiled/utils/filters.js');
+const gate = require('./.compiled/utils/report/gate.js');
+const { isRecord } = require('./.compiled/utils/report/buffer.js');
 
 const report = createReporter();
 const check = report.check;
@@ -38,6 +40,16 @@ async function open(browser, site, { paged = false, collect = true } = {}) {
 const records = async page => {
   await page.evaluate(bridge.buildCollectorFlushScript());
   return (await page.evaluate(() => window.__sent)).filter(m => m.kind === 'record').map(m => m.record);
+};
+// The app checks what a page hands over before keeping it (gate.ts). Here
+// every record the real collector made on a page goes through that check:
+// it is there to stop made-up records, and must turn away no true one.
+const keptByApp = async (S, page) => {
+  const made = await records(page);
+  const now = Date.now();
+  const away = made.filter(r => !isRecord(r) || !gate.recordAllowed(r, { pageUrl: page.url(), definitions: CONFIG.definitions, bundled: rot.BUNDLED_DEFINITIONS, now }));
+  const kinds = Array.from(new Set(made.map(r => r.type))).sort().join();
+  check(S, 'the app keeps every record the collector made here', made.length > 0 && away.length === 0, `${away.length} of ${made.length} (${kinds}) turned away: ` + JSON.stringify(away.slice(0, 2)).slice(0, 500));
 };
 const latest = (list, type) => {
   const byId = new Map();
@@ -84,6 +96,7 @@ async function suiteOwnBookmark(browser, tag) {
     check(S, `${button}: taking it back does not say saved`, (await toast(page)) === null, String(await toast(page)));
     const back = await post();
     check(S, `${button}: pressing it again takes the save back`, back.action !== 'save' && back.saved_at === undefined && back.unsaved_at > saved.saved_at, JSON.stringify(back));
+    await keptByApp(S, page);
     check(S, `${button}: no page errors`, errors.length === 0, errors.join(' | '));
     await context.close();
   }
@@ -214,6 +227,7 @@ async function suiteX(browser, tag) {
   await page.evaluate(() => { history.pushState({}, '', '/home'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await page.waitForTimeout(800);
   check(S, 'stopping the collector ends reporting on an open page', stopped === 'undefined' && (await page.evaluate(() => window.__sent)).length === n, `${stopped} ${n} ${mark}`);
+  await keptByApp(S, page);
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -348,6 +362,7 @@ async function suitePaged(browser, tag) {
   await page.waitForTimeout(900);
   const after = await page.evaluate(() => ({ presses: window.__saves || 0, to: window.__INSTA_INJECTOR.inspect().saveTo }));
   check(S, 'with reporting stopped, Save presses the site\'s bookmark', after.presses === 1 && after.to === 'site', JSON.stringify(after));
+  await keptByApp(S, page);
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -375,6 +390,7 @@ async function suiteInstagram(browser, tag) {
   await page.waitForTimeout(700);
   const account = (await records(page)).filter(r => /challenge|accounts/.test(r.url || ''));
   check(S, 'nothing is reported from Instagram\'s account and challenge pages', account.length === 0, JSON.stringify(account));
+  await keptByApp(S, page);
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
