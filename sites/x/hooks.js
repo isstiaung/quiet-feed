@@ -18,15 +18,29 @@
   // the language it is in.
   const WRITTEN = '[data-testid="tweetText"], [id$="-text"], article [lang]';
 
+  // Somebody's name. The older layout names the block; in both layouts a
+  // name is a link to the account. Anyone can call themselves "Ad".
+  const NAME = '[data-testid="User-Name"], [data-testid="UserName"], [id$="-author"], a[href], [role="link"]';
+
+  // True for X's own label on a post, false for the same word as somebody's
+  // text or name, or anywhere in a post that another post quotes (nothing
+  // in a quote is a link, so a name there looks like a label). Not yet
+  // confirmed on the live site.
+  function isLabel(el) {
+    if (el.closest(WRITTEN) || el.closest(NAME)) return false;
+    const post = el.closest('article');
+    return !(post && post.parentElement && post.parentElement.closest('article'));
+  }
+
   root.__QUIET_FEED.defineHooks('x', {
     actions: {
       hideCell(el, rule, api) {
         api.hide(cellOf(el));
       },
-      // The label "Ad" or "Promoted". A post can say just that one word, so
-      // the label counts only outside what the person wrote.
-      hideAdCell(el, rule, api) {
-        if (!el.closest(WRITTEN)) api.hide(cellOf(el));
+      // The label "Ad" or "Promoted", or the heading "Who to follow". A post
+      // can say just that, and so can a name, so only X's own label counts.
+      hideLabelCell(el, rule, api) {
+        if (isLabel(el)) api.hide(cellOf(el));
       },
     },
   });

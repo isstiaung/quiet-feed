@@ -230,6 +230,18 @@ async function suiteReview(browser, tag) {
   await expectHidden(S, page, '#says-promoted', false);
   await expectHidden(S, page, '#says-ad', false);
   await expectHidden(S, page, '#is-ad', true);
+  // Anyone can call themselves "Ad", and their posts, or a post that quotes
+  // one of theirs, are not ads. A post can also say "Who to follow".
+  await page.evaluate(() => {
+    const feed = document.querySelector('[aria-label="Timeline: Your Home Timeline"]');
+    const add = (id, inside) => feed.insertAdjacentHTML('beforeend', `<div data-testid="cellInnerDiv" id="${id}"><article data-testid="tweet"><a href="/friend/status/8"><time>1h</time></a>${inside}</article></div>`);
+    add('named-ad', '<div data-testid="User-Name"><a href="/ad"><span>Ad</span></a></div><div data-testid="tweetText">hello</div>');
+    add('named-promoted', '<a href="/promoted" role="link"><span>Promoted</span></a><div data-testid="tweetText">hello</div>');
+    add('quotes-ad', '<div data-testid="tweetText">look at this</div><div role="link" tabindex="0"><div><span>Ad</span></div><div data-testid="tweetText">a quoted post</div></div>');
+    add('says-wtf', '<div data-testid="tweetText"><span>Who to follow</span></div>');
+  });
+  await page.waitForTimeout(400);
+  for (const sel of ['#named-ad', '#named-promoted', '#quotes-ad', '#says-wtf']) await expectHidden(S, page, sel, false);
 
   await page.evaluate(() => {
     window.__pressed = [];
@@ -303,12 +315,14 @@ async function suiteReview(browser, tag) {
   check(S, 'a slow answer to Save leaves you where you have moved on to', Math.abs(stayed.top) < 3 && stayed.mark === 'save' && stayed.host === 'kept', JSON.stringify(stayed));
 
   // The arrow keys belong to the tabs while you are on them; J still skips.
-  const keys = await page.evaluate(() => {
-    const tab = document.getElementById('x-tab-following');
-    const press = key => { const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }); tab.dispatchEvent(e); return e.defaultPrevented; };
-    return { arrow: press('ArrowRight'), j: press('j') };
-  });
-  check(S, 'arrow keys on the site\'s tabs are left to the site', keys.arrow === false && keys.j === true, JSON.stringify(keys));
+  // (Real key presses: the engine takes no notice of ones a page makes up.)
+  const onTab = await page.evaluate(() => { const tab = document.getElementById('x-tab-following'); tab.focus({ preventScroll: true }); return document.activeElement === tab; });
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(500);
+  const keys = { onTab, afterArrow: await page.evaluate(() => Math.round(document.getElementById('n5').getBoundingClientRect().top)) };
+  await page.keyboard.press('j');
+  keys.afterJ = await at('n6');
+  check(S, 'arrow keys on the site\'s tabs are left to the site', keys.onTab && Math.abs(keys.afterArrow) < 3 && keys.afterJ === true, JSON.stringify(keys));
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }

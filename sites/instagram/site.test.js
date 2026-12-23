@@ -79,6 +79,12 @@ async function suiteDesktop(browser, tag) {
   // a comment saying the same, and a page of its own, is not an ad.
   check(S, 'a post labelled "Ad" with no page of its own is hidden as an ad', (await owner('#post-short-ad')) === 'ads', await owner('#post-short-ad'));
   await expectHidden(S, page, '#post-comment-ad', false);
+  // Comments that say "Sponsored" and "Suggested for you" are in that post
+  // too, under its buttons; a label is above them.
+  check(S, 'a comment that is the very words of a label hides nothing', (await owner('#post-comment-ad')) === null, String(await owner('#post-comment-ad')));
+  // A hashtag called "reel" or "p" is not a reel, and not a post's own page.
+  check(S, 'a post whose caption has the hashtag #reel is not taken for a reel', (await owner('#post-before-cutoff')) === null && (await hidden(page, '#tag-reel')) === false, String(await owner('#post-before-cutoff')));
+  check(S, 'an ad can\'t pass for a post by adding the hashtag #p', (await owner('#post-short-ad')) === 'ads', String(await owner('#post-short-ad')));
   check(S, 'hidden suggestion names its filter', (await owner('#post-suggested')) === 'suggestedPosts', await owner('#post-suggested'));
   check(S, 'post after cutoff names its filter', (await owner('#post-after-cutoff-1')) === 'suggestedPosts', await owner('#post-after-cutoff-1'));
 
@@ -148,6 +154,18 @@ async function suiteDesktop(browser, tag) {
     return v.paused;
   });
   check(S, 'autoplay paused without a tap on the post', autoPaused === true, `paused=${autoPaused}`);
+  // A key press the page makes up is nobody asking to play.
+  const fakeKeyPaused = await page.evaluate(async () => {
+    const v = document.getElementById('feed-video');
+    v.tabIndex = 0;
+    v.focus();
+    v.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    v.play().catch(() => {});
+    await new Promise(r => setTimeout(r, 150));
+    v.blur();
+    return v.paused;
+  });
+  check(S, 'a key press made up by the page starts no video', fakeKeyPaused === true, `paused=${fakeKeyPaused}`);
   await page.click('#feed-video');
   const tapPaused = await page.evaluate(async () => {
     const v = document.getElementById('feed-video');
@@ -190,6 +208,8 @@ async function suiteDesktop(browser, tag) {
   await page.waitForTimeout(500);
   check(S, 'inbox reached', page.url() === `${IG}/direct/inbox/`, page.url());
   await expectHidden(S, page, '#notes-row', true);
+  // A friend can send the very words of a heading.
+  for (const sel of ['#dm-says-suggested', '#dm-says-posts', '#dm-after', '#dm-chat']) await expectHidden(S, page, sel, false);
   await expectHidden(S, page, '#threads', false);
   await expectHidden(S, page, '#dm-reel-link', false);
   await page.click('#dm-reel-link');
@@ -247,6 +267,11 @@ async function suiteDesktop(browser, tag) {
   check(S, 'no limit overlay in messages', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
   check(S, 'inspect reports messages as exempt', (await inspect()).limit.state === 'exempt', JSON.stringify((await inspect()).limit));
   await gotoSafe(page, `${IG}/?variant=following`);
+  // The page can't press the button for you.
+  await page.evaluate(() => Array.prototype.forEach.call(document.querySelectorAll('[data-ind-ui="limit"] button'), b => { if (b.textContent === '5 more minutes') b.click(); }));
+  await page.waitForTimeout(200);
+  const faked = await page.evaluate(() => ({ overlay: !!document.querySelector('[data-ind-ui="limit"]'), extra: JSON.parse(localStorage.getItem('ind-usage-v1')).extraMinutes || 0, at: location.pathname }));
+  check(S, 'a press made up by the page gets no more minutes', faked.overlay && faked.extra === 0 && faked.at === '/', JSON.stringify(faked));
   await page.click('text=5 more minutes');
   await page.waitForTimeout(200);
   check(S, '5 more minutes hides overlay', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
@@ -407,6 +432,30 @@ async function suiteReview(browser, tag) {
   await page.waitForTimeout(400);
   const stopped = await page.evaluate(() => ({ hidden: document.querySelectorAll('[data-ind-hidden]').length, engine: window.__INSTA_INJECTOR.inspect().engine }));
   check(S, 'an engine stopped before the page loaded does nothing afterwards', stopped.hidden === 0 && stopped.engine !== 'running', JSON.stringify(stopped));
+  await context.close();
+
+  // The site can write what it likes in its own storage, where the engine
+  // keeps its loop guards. Nonsense there must not stop the engine.
+  const junk = `try { sessionStorage.setItem('ind-bounces', '{"length":9}'); sessionStorage.setItem('ind-redirect-log-following', '7'); sessionStorage.setItem('ind-redirect-log-search', '"soon"'); } catch (e) {}`;
+  ({ context, page, errors } = await newPage(browser, { initScripts: [junk, EXT_BOOT] }));
+  await gotoSafe(page, `${IG}/`);
+  await page.waitForTimeout(400);
+  const afterJunk = await page.evaluate(() => ({ url: location.pathname + location.search, engine: window.__INSTA_INJECTOR.inspect().engine, ad: document.getElementById('post-sponsored').getAttribute('data-ind-hidden') }));
+  check(S, 'nonsense in the redirect log doesn\'t stop the engine', afterJunk.engine === 'running' && afterJunk.ad === 'ads' && afterJunk.url === '/?variant=following' && errors.length === 0, JSON.stringify({ afterJunk, errors }));
+  await gotoSafe(page, `${IG}/reels/`);
+  await page.waitForTimeout(600);
+  const bounced = await page.evaluate(() => ({ url: location.pathname, engine: window.__INSTA_INJECTOR.inspect().engine }));
+  check(S, 'nor does nonsense in the count of bounces', bounced.engine === 'running' && bounced.url !== '/reels/' && errors.length === 0, JSON.stringify({ bounced, errors }));
+  await context.close();
+
+  // The app keeps today's count in the site's storage. A count that is no
+  // sane number is put right, not believed.
+  const count = `try { localStorage.setItem('ind-usage-v1', '{"date":"${todayKey()}","seconds":-99999,"extraMinutes":1e99}'); } catch (e) {}`;
+  ({ context, page, errors } = await newPage(browser, { initScripts: [count, EXT_BOOT] }));
+  await gotoSafe(page, `${IG}/`);
+  await page.waitForTimeout(400);
+  const limit = (await page.evaluate(() => window.__INSTA_INJECTOR.inspect())).limit;
+  check(S, 'a count below nothing, or extra minutes without end, is not believed', limit.usedSeconds >= 0 && limit.usedSeconds < 10 && limit.allowedSeconds <= (30 + 24 * 60) * 60, JSON.stringify(limit));
   await context.close();
 }
 
@@ -882,6 +931,15 @@ async function suitePagedExtras(browser, tag) {
   await page.waitForTimeout(400);
   a = await at();
   check(S, 'a key with Ctrl or Shift held is left alone', a.top === ids[0] && a.marks[ids[0]] === null, JSON.stringify(a));
+  // Presses and keys that a script on the page made up.
+  await page.evaluate(() => {
+    document.querySelector('[data-ind-ui="skip"]').click();
+    document.querySelector('[data-ind-ui="save"]').click();
+    for (const key of ['j', 's', 'ArrowRight']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  await page.waitForTimeout(600);
+  a = await at();
+  check(S, 'a press or a key made up by the page skips and saves nothing', a.top === ids[0] && a.marks[ids[0]] === null && a.lastSave === null && (await page.evaluate(() => window.__saves || 0)) === 0, JSON.stringify(a));
 
   // Undo on a save that pressed the site's own bookmark.
   await home();
@@ -891,6 +949,13 @@ async function suitePagedExtras(browser, tag) {
   let said = await toast(page);
   let counts = await page.evaluate(() => ({ saves: window.__saves || 0, unsaves: window.__unsaves || 0 }));
   check(S, 'S saves, and the message offers Undo', a.marks[ids[0]] === 'save' && counts.saves === 1 && said === 'Quiet Feed: Saved' && a.undo && a.lastSave.undo === 'offered', JSON.stringify({ a, said, counts }));
+  await page.evaluate(() => {
+    document.querySelector('[data-ind-ui="toast-action"]').click();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'u', bubbles: true, cancelable: true }));
+  });
+  await page.waitForTimeout(400);
+  a = await at();
+  check(S, 'the page can\'t press Undo for you', a.lastSave.undo === 'offered' && a.marks[ids[0]] === 'save' && (await page.evaluate(() => window.__unsaves || 0)) === 0, JSON.stringify(a));
   await page.click('[data-ind-ui="toast-action"]');
   await rest(ids[0]);
   a = await at();

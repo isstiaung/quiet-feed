@@ -192,6 +192,13 @@
   // Everywhere but messages.
   const NOT_MESSAGES = /^\/(?!direct(\/|$))/;
 
+  // A link to a post or a reel. A hashtag or a place can be called "reel" or
+  // "p", and its address (/explore/tags/reel/) has the same piece in it;
+  // anyone can put one in a caption, so those don't count.
+  const NOT_A_TAG = ':not([href*="/explore/"])';
+  const REEL_LINK = 'a[href*="/reel/"]' + NOT_A_TAG;
+  const POST_LINK = 'a[href*="/p/"]' + NOT_A_TAG;
+
   // Nav items that carry red dots or unread counts.
   const BADGE_HOSTS = [
     'a[href="/direct/inbox/"]',
@@ -245,7 +252,7 @@
         selectors: [
           // The post in a feed, or the tile in a profile grid. Reels shared in
           // DMs stay visible so the chat makes sense; opening one is blocked.
-          { selector: 'a[href*="/reel/"]', action: 'hideReel', context: 'notDirect' },
+          { selector: REEL_LINK, action: 'hideReel', context: 'notDirect' },
         ],
       },
       block: [
@@ -261,7 +268,9 @@
       defaultEnabled: true,
       js: {
         textMatchers: [
-          { text: SPONSORED, exact: true, context: 'article', action: 'hideClosestArticle' },
+          // Someone can comment the one word "Sponsored", so the label counts
+          // only where Instagram puts it (see hideLabelledPost in hooks.js).
+          { text: SPONSORED, exact: true, context: 'article', action: 'hideLabelledPost' },
           // The phone layout labels an ad with just "Ad".
           { text: 'Ad', exact: true, context: 'article', action: 'hideAdPost' },
         ],
@@ -294,9 +303,11 @@
       js: {
         textMatchers: [
           // A suggested post mixed in with posts from people you follow.
-          { text: 'Suggested for you', exact: true, context: 'article', action: 'hideClosestArticle' },
+          { text: 'Suggested for you', exact: true, context: 'article', action: 'hideLabelledPost' },
           // The endless "Suggested posts" section after you are caught up.
-          { text: ['Suggested posts', 'Suggested Posts'], exact: true, context: 'notArticle', action: 'cutoffFeed' },
+          // On the home feed only: elsewhere (a message, a comment on a
+          // post's page) the same two words are somebody's own.
+          { text: ['Suggested posts', 'Suggested Posts'], exact: true, context: 'notArticle', action: 'cutoffFeed', path: /^\/$/ },
         ],
       },
     },
@@ -396,6 +407,8 @@
             exact: true,
             context: 'notArticle',
             action: 'hideSuggestionBlock',
+            // Never in messages: a friend can send those very words.
+            path: NOT_MESSAGES,
           },
         ],
       },
@@ -470,7 +483,7 @@
         saved: 'svg[aria-label="Remove"]',
         // The post's own page: the link around its time, or failing that
         // any link into the post (likes, comments), trimmed to the post.
-        link: ['a[href*="/p/"]:has(time)', 'a[href*="/reel/"]:has(time)', 'a[href*="/p/"]', 'a[href*="/reel/"]'],
+        link: [POST_LINK + ':has(time)', REEL_LINK + ':has(time)', POST_LINK, REEL_LINK],
         linkPath: /^\/(?:[^/]+\/)?(?:p|reel)\/[^/]+\/?/,
         linkId: /\/(?:p|reel)\/([^/]+)/,
       },
@@ -535,8 +548,27 @@
     return kids.every(k => Math.abs(k.getBoundingClientRect().top - first.top) < 4);
   }
 
+  // The row of buttons under a post's picture. Instagram's own labels
+  // ("Sponsored", "Suggested for you") sit above it, by the author's name;
+  // what people wrote, the caption and the comments, sits below it. So a
+  // label found below that row is somebody's words, and the post stays.
+  // Where no such row is found (another language, a changed page), a label
+  // counts wherever it is, as it always did. Not yet confirmed on the live
+  // site.
+  const BUTTON_ROW = 'svg[aria-label="Like"], svg[aria-label="Unlike"], svg[aria-label="Comment"]';
+  function isWritten(el, post) {
+    const row = post.querySelector(BUTTON_ROW);
+    // 4 = Node.DOCUMENT_POSITION_FOLLOWING
+    return !!row && !!(row.compareDocumentPosition(el) & 4);
+  }
+
   root.__QUIET_FEED.defineHooks('instagram', {
     actions: {
+      // A post that Instagram itself labelled.
+      hideLabelledPost(el, rule, api) {
+        const post = el.closest('article');
+        if (post && !isWritten(el, post)) api.hide(post);
+      },
       hideSuggestionBlock(el, rule, api) {
         api.hide(suggestionBlock(el, api));
       },
@@ -549,7 +581,8 @@
       // advertiser, never to /p/ or /reel/ (seen in the app, December 2026).
       hideAdPost(el, rule, api) {
         const post = el.closest('article');
-        if (post && !post.querySelector('a[href*="/p/"], a[href*="/reel/"]')) api.hide(post);
+        const own = 'a[href*="/p/"]:not([href*="/explore/"]), a[href*="/reel/"]:not([href*="/explore/"])';
+        if (post && !isWritten(el, post) && !post.querySelector(own)) api.hide(post);
       },
     },
   });
@@ -629,7 +662,7 @@
       ],
       js: {
         textMatchers: [
-          { text: ['Ad', 'Promoted'], exact: true, context: 'article', action: 'hideAdCell' },
+          { text: ['Ad', 'Promoted'], exact: true, context: 'article', action: 'hideLabelCell' },
         ],
       },
     },
@@ -649,7 +682,7 @@
       ],
       js: {
         textMatchers: [
-          { text: 'Who to follow', exact: true, action: 'hideCell', path: /^\/home\/?$/ },
+          { text: 'Who to follow', exact: true, action: 'hideLabelCell', path: /^\/home\/?$/ },
         ],
         selectors: [
           // Account cards inside the home timeline. Follower lists elsewhere stay.
@@ -829,15 +862,29 @@
   // the language it is in.
   const WRITTEN = '[data-testid="tweetText"], [id$="-text"], article [lang]';
 
+  // Somebody's name. The older layout names the block; in both layouts a
+  // name is a link to the account. Anyone can call themselves "Ad".
+  const NAME = '[data-testid="User-Name"], [data-testid="UserName"], [id$="-author"], a[href], [role="link"]';
+
+  // True for X's own label on a post, false for the same word as somebody's
+  // text or name, or anywhere in a post that another post quotes (nothing
+  // in a quote is a link, so a name there looks like a label). Not yet
+  // confirmed on the live site.
+  function isLabel(el) {
+    if (el.closest(WRITTEN) || el.closest(NAME)) return false;
+    const post = el.closest('article');
+    return !(post && post.parentElement && post.parentElement.closest('article'));
+  }
+
   root.__QUIET_FEED.defineHooks('x', {
     actions: {
       hideCell(el, rule, api) {
         api.hide(cellOf(el));
       },
-      // The label "Ad" or "Promoted". A post can say just that one word, so
-      // the label counts only outside what the person wrote.
-      hideAdCell(el, rule, api) {
-        if (!el.closest(WRITTEN)) api.hide(cellOf(el));
+      // The label "Ad" or "Promoted", or the heading "Who to follow". A post
+      // can say just that, and so can a name, so only X's own label counts.
+      hideLabelCell(el, rule, api) {
+        if (isLabel(el)) api.hide(cellOf(el));
       },
     },
   });

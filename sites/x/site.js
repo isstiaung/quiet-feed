@@ -68,7 +68,7 @@
       ],
       js: {
         textMatchers: [
-          { text: ['Ad', 'Promoted'], exact: true, context: 'article', action: 'hideAdCell' },
+          { text: ['Ad', 'Promoted'], exact: true, context: 'article', action: 'hideLabelCell' },
         ],
       },
     },
@@ -88,7 +88,7 @@
       ],
       js: {
         textMatchers: [
-          { text: 'Who to follow', exact: true, action: 'hideCell', path: /^\/home\/?$/ },
+          { text: 'Who to follow', exact: true, action: 'hideLabelCell', path: /^\/home\/?$/ },
         ],
         selectors: [
           // Account cards inside the home timeline. Follower lists elsewhere stay.
