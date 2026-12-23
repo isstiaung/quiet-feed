@@ -40,8 +40,8 @@ Thumbs.db
 tests/.compiled/
 tests/.output/
 
-# Page captures from logged-in feeds stay on this machine until the owner
-# says otherwise. The invented mock pages are committed.
+# Page captures from logged-in feeds hold other people's posts and names, so
+# they stay on your machine. The invented mock pages are committed.
 captures/
 sites/*/fixtures/local/
 sites/*/fixtures/desktop-*
