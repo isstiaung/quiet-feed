@@ -411,6 +411,27 @@ async function suitePagedList(browser, tag) {
   await page.waitForTimeout(500);
   const again = await page.evaluate(() => window.__saves || 0);
   check(S, 'a post already bookmarked is not pressed again', again === 1, String(again));
+  // Other ways X might word a bookmarked post, with nothing marked as pressed.
+  const worded = [];
+  for (const label of ['12 Bookmarks. Bookmarked', 'Remove from Bookmarks', 'Remove bookmark']) {
+    await page.evaluate(l => {
+      const b = document.getElementById('x-list-bookmark');
+      b.setAttribute('aria-pressed', 'false');
+      b.setAttribute('aria-label', l);
+      document.querySelectorAll('[data-ind-action]').forEach(el => el.removeAttribute('data-ind-action'));
+      window.scrollTo(0, 0);
+    }, label);
+    await page.waitForFunction(() => window.scrollY < 2, null, { timeout: 4000 }).catch(() => {});
+    await page.click('[data-ind-ui="save"]');
+    await page.waitForTimeout(400);
+    worded.push(await page.evaluate(() => [window.__saves || 0, window.__INSTA_INJECTOR.inspect().lastSave.site]));
+  }
+  await page.evaluate(() => {
+    const b = document.getElementById('x-list-bookmark');
+    b.setAttribute('aria-label', 'Bookmark');
+    b.setAttribute('aria-pressed', 'true');
+  });
+  check(S, 'a bookmarked post is known by its label too: counted, or "Remove …"', worded.every(w => w[0] === 1 && w[1] === 'already-saved'), JSON.stringify(worded));
   await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xPagedFeed: false }, {}));
   const off = await page.evaluate(() => ({ overflow: getComputedStyle(document.getElementById('x-list-box')).overflowY, marks: document.querySelectorAll('[data-ind-unclip]').length }));
   check(S, 'switching it off puts the box back as it was', off.overflow === 'hidden' && off.marks === 0, JSON.stringify(off));
