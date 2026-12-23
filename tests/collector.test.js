@@ -136,6 +136,26 @@ async function suiteX(browser, tag) {
   await page.waitForTimeout(500);
   const priv = (await records(page)).slice(0).filter(r => /messages/.test(r.url || ''));
   check(S, 'nothing is reported from messages', priv.length === 0, JSON.stringify(priv));
+  // Account pages: getting back into an account, and X's "is this you" page.
+  await page.evaluate(() => { history.pushState({}, '', '/i/flow/password_reset'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(700);
+  await page.evaluate(() => { history.pushState({}, '', '/account/access'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(700);
+  const account = (await records(page)).filter(r => /flow|account/.test(r.url || ''));
+  check(S, 'nothing is reported from X\'s account pages', account.length === 0, JSON.stringify(account));
+  // A script in the page hands the collector rules with no private pages
+  // (they come unsigned: only the app checks signatures). Collector 0.1.12
+  // refuses them and records nothing on the site until usable rules come.
+  await page.evaluate(defs => {
+    try { window.__QF_RR.updateDefinitions(defs.map(d => Object.assign({}, d, { private_surfaces: [] }))); } catch (e) {}
+  }, CONFIG.definitions);
+  await page.evaluate(() => { history.pushState({}, '', '/messages/123'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(700);
+  const opened = (await records(page)).filter(r => /messages/.test(r.url || ''));
+  await page.evaluate(defs => { window.__QF_RR.updateDefinitions(defs); }, CONFIG.definitions);
+  await page.evaluate(() => { history.pushState({}, '', '/messages'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(700);
+  check(S, 'rules from the page that drop a private page don\'t open messages up', opened.length === 0, JSON.stringify(opened));
 
   // Save in One at a Time: the engine is given a saver only once the
   // collector can keep a save (recordSave, since core 0.1.8).
@@ -348,6 +368,12 @@ async function suiteInstagram(browser, tag) {
   await page.waitForTimeout(800);
   const login = (await records(page)).filter(r => /login/.test(r.url || ''));
   check(S, 'nothing is reported from the login page', login.length === 0, JSON.stringify(login));
+  await page.evaluate(() => { history.pushState({}, '', '/challenge/abc123/def456/'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(700);
+  await page.evaluate(() => { history.pushState({}, '', '/accounts/edit/'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(700);
+  const account = (await records(page)).filter(r => /challenge|accounts/.test(r.url || ''));
+  check(S, 'nothing is reported from Instagram\'s account and challenge pages', account.length === 0, JSON.stringify(account));
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }
