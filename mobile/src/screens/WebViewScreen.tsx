@@ -20,7 +20,7 @@ import {
   buildToastScript,
   buildUpdateScript,
 } from '../utils/filterBridge';
-import { EnabledMap, SITES, SettingsMap, blockedMessageFor, isSiteUrl, offSiteHost, startUrl } from '../utils/filters';
+import { EnabledMap, SITES, SettingsMap, blockedMessageFor, isSiteUrl, isWebAddress, mayLoad, offSiteHost, startUrl } from '../utils/filters';
 import { PageState, isStateMessage, readSaveNote, readState, withSaveNote } from '../utils/settingsView';
 import {
   buildCollectorFlushScript,
@@ -36,10 +36,6 @@ import type { Theme } from '../utils/theme';
 
 const USER_AGENT =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
-
-// Anything else (instagram://, twitter://, intent://) would open the site's
-// own app, with every distraction this one removes.
-const ALLOWED_SCHEMES = /^(https?|about|data|blob):/i;
 
 interface Props {
   config: Config;
@@ -190,6 +186,8 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
   const [away, setAway] = useState<{ host: string; url: string } | null>(null);
   const webViewRef = useRef<WebView>(null);
   const canGoBack = useRef(false);
+  // The address the WebView is at, for judging what it asks to load next.
+  const pageUrl = useRef('');
   // Changed only to go back to the site's first page: a new source reloads
   // the page and loses your place.
   const [source, setSource] = useState(() => ({ uri: startUrl(siteId, config.enabledMap) }));
@@ -268,6 +266,7 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
         if (state) onPageState(siteId, withSaveNote(state, saveNote.current));
         return;
       }
+      // (accept takes anything a page can send and never throws.)
       const kept = reporter.accept(data, url);
       // A page hands over its last records as the app is put away. Android
       // stops this app's timers then, so they are saved as they arrive.
@@ -306,6 +305,7 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
 
   const onNavigationStateChange = (navState: WebViewNavigation) => {
     canGoBack.current = navState.canGoBack;
+    pageUrl.current = navState.url;
     const host = offSiteHost(navState.url);
     setAway(current => {
       if (!host) return null;
@@ -323,7 +323,7 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
   // injected engine, which the WebView can't see.
   const onShouldStartLoad = useCallback(
     (request: LoadRequest) => {
-      if (!ALLOWED_SCHEMES.test(request.url)) return false;
+      if (!mayLoad(request.url, pageUrl.current)) return false;
       if (request.isTopFrame === false) return true;
       const message = blockedMessageFor(request.url, config.enabledMap);
       if (message) {
@@ -346,9 +346,11 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
           <Text style={styles.awayText} numberOfLines={1} accessibilityLiveRegion="polite">
             {away.host}
           </Text>
-          <TouchableOpacity style={styles.awayBtn} onPress={() => void Linking.openURL(away.url).catch(() => undefined)} accessibilityRole="button">
-            <Text style={styles.awayBtnText}>Open in browser</Text>
-          </TouchableOpacity>
+          {isWebAddress(away.url) ? (
+            <TouchableOpacity style={styles.awayBtn} onPress={() => void Linking.openURL(away.url).catch(() => undefined)} accessibilityRole="button">
+              <Text style={styles.awayBtnText}>Open in browser</Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity style={styles.awayBtn} onPress={goHome} accessibilityRole="button">
             <Text style={styles.awayBtnText}>Back to {siteLabel}</Text>
           </TouchableOpacity>

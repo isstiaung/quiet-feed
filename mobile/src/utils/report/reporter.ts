@@ -14,12 +14,17 @@
 import { RecordBuffer, Tombstone, isRecord } from './buffer';
 import { Fetch, getDefinitionFile, getManifest, getSettings, ingest, normalizeCode, normalizeServer, pair } from './client';
 import { SiteDefinitionLike, compareDefinitionVersions, looksLikeDefinition, privacyFloorOk, semverLte, verifyDefinitionUpdate } from './definitions';
+import { RateLimit, recordAllowed } from './gate';
 import { isUlid, ulid } from './ulid';
 
 export const SOURCE = 'quietfeed-android';
 export const REFRESH_EVERY_MS = 6 * 60 * 60_000;
 export const BACKOFF_START_MS = 30_000;
 export const BACKOFF_MAX_MS = 30 * 60_000;
+/** The most messages taken from pages in a minute: far more than reading makes. */
+export const MAX_PAGE_MESSAGES_PER_MINUTE = 1_200;
+/** The settings the collector in a page uses. Nothing else the server sent goes into a page. */
+export const PAGE_SETTINGS = ['thresholds', 'exclusions', 'text_policy', 'caps'];
 
 export interface KeyValueStore {
   get(): Promise<string | null>;
@@ -60,6 +65,12 @@ interface Persisted {
   definitions: Record<string, { version: string; raw: string }>;
   /** The signing keys this build trusted when those definitions were accepted. */
   definitionsKeys: string | null;
+  /**
+   * The newest version taken for each site, kept through pairing again and
+   * through a definition being dropped, so an older signed one can't be put
+   * back in its place. Disconnect forgets it with everything else.
+   */
+  definitionsSeen: Record<string, string>;
   lastSyncAt: number | null;
   lastRefreshAt: number | null;
 }
@@ -104,6 +115,9 @@ export class Reporter {
   private loading: Promise<void> | null = null;
   /** Saves that have already started a send of their own. */
   private savesSent = new Set<string>();
+  private pageMessages = new RateLimit(MAX_PAGE_MESSAGES_PER_MINUTE, 60_000);
+  /** The definitions the pages run with, worked out once per change. */
+  private gate: { version: number; definitions: SiteDefinitionLike[] } | null = null;
 
   constructor(private deps: ReporterDeps) {
     this.p = this.blank();
@@ -112,7 +126,7 @@ export class Reporter {
   private blank(): Persisted {
     return {
       enabled: false, server: null, deviceId: '', deviceName: '', paired: false, needsRepair: false,
-      settings: null, settingsEtag: null, definitions: {}, definitionsKeys: null, lastSyncAt: null, lastRefreshAt: null,
+      settings: null, settingsEtag: null, definitions: {}, definitionsKeys: null, definitionsSeen: {}, lastSyncAt: null, lastRefreshAt: null,
     };
   }
 
@@ -133,6 +147,7 @@ export class Reporter {
       if (saved && typeof saved === 'object') this.p = { ...this.blank(), ...saved };
     } catch { /* start fresh */ }
     if (!this.p.definitions || typeof this.p.definitions !== 'object') this.p.definitions = {};
+    if (!this.p.definitionsSeen || typeof this.p.definitionsSeen !== 'object') this.p.definitionsSeen = {};
     try {
       this.recheckDefinitions();
     } catch {
@@ -185,6 +200,8 @@ export class Reporter {
    * again and dropped if this build would not have taken it.
    */
   private recheckDefinitions(): void {
+    // Versions seen under other keys say nothing about what these keys sign.
+    if (this.p.definitionsKeys !== this.keysMark()) this.p.definitionsSeen = {};
     for (const id of Object.keys(this.p.definitions)) {
       if (!this.storedDefinition(id)) delete this.p.definitions[id];
     }
@@ -328,15 +345,39 @@ export class Reporter {
   collectorConfig(): CollectorConfig | null {
     if (!this.collecting || !isUlid(this.p.deviceId)) return null;
     const definitions = Object.keys(this.deps.bundled).map(id => this.storedDefinition(id) || this.deps.bundled[id]);
-    return { deviceId: this.p.deviceId, settings: this.p.settings || {}, definitions };
+    // The server's settings also list what you have deleted (sites,
+    // accounts, days). The app applies those itself; a page has no use for
+    // them, and the site could read them there.
+    const all = this.p.settings || {};
+    const settings: Record<string, any> = {};
+    for (const key of PAGE_SETTINGS) if (Object.prototype.hasOwnProperty.call(all, key)) settings[key] = all[key];
+    return { deviceId: this.p.deviceId, settings, definitions };
+  }
+
+  private gateDefinitions(): SiteDefinitionLike[] {
+    if (!this.gate || this.gate.version !== this.configVersion) {
+      const config = this.collectorConfig();
+      this.gate = { version: this.configVersion, definitions: config ? config.definitions : [] };
+    }
+    return this.gate.definitions;
   }
 
   /**
    * A message from a page. Only records from the sites this app shows, made
-   * for this device, are kept.
+   * for this device, about the site the page is on, are kept. Whatever a
+   * page sends, this returns true or false and nothing else happens.
    */
   accept(data: string, sourceUrl: string): boolean {
+    try {
+      return this.take(data, sourceUrl);
+    } catch {
+      return false;
+    }
+  }
+
+  private take(data: string, sourceUrl: string): boolean {
     if (!this.collecting || !this.deps.isSiteUrl(sourceUrl)) return false;
+    if (typeof data !== 'string' || !this.pageMessages.allow(this.deps.now())) return false;
     let message: any;
     try {
       message = JSON.parse(data);
@@ -352,6 +393,7 @@ export class Reporter {
     const record = message.record;
     if (record.device_id !== this.p.deviceId) return false;
     if (record.type === 'visit' && record.source !== SOURCE) return false;
+    if (!recordAllowed(record, { pageUrl: sourceUrl, definitions: this.gateDefinitions(), bundled: this.deps.bundled, now: this.deps.now() })) return false;
     const kept = this.buffer.add(record, this.tombstones());
     if (kept) this.changed();
     // A saved post is something you look for on the dashboard straight
@@ -510,6 +552,9 @@ export class Reporter {
       for (const id of Object.keys(this.deps.bundled)) {
         const stored = this.storedDefinition(id);
         current[id] = stored ? stored.version : this.deps.bundled[id].version;
+        // Nothing older than, or the same as, the newest one ever taken.
+        const seen = this.p.definitionsSeen[id];
+        if (typeof seen === 'string' && compareDefinitionVersions(seen, current[id] as string) > 0) current[id] = seen;
       }
       const result = await verifyDefinitionUpdate({
         manifest, publicKey: this.deps.publicKeys, current, bundled: this.deps.bundled,
@@ -519,6 +564,7 @@ export class Reporter {
       if (stale()) return 'stale';
       for (const { def, raw } of result.accepted) {
         this.p.definitions[def.id] = { version: def.version, raw };
+        this.p.definitionsSeen[def.id] = def.version;
         config = true;
       }
       this.p.definitionsKeys = this.keysMark();

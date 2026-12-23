@@ -7,6 +7,8 @@
  * the app, which does the sending.
  */
 import { COLLECTOR_SOURCE } from '../../generated/rotReport';
+import { SITE_HOSTS } from '../filters';
+import { onSiteExpr as onSite, onSiteOnly } from '../pageGuard';
 import type { CollectorConfig } from './reporter';
 
 const HANDLE = '__QF_RR';
@@ -124,42 +126,13 @@ function hostsOf(config: CollectorConfig): string[] {
 }
 
 /**
- * An expression that is true only on an https page whose host is one of
- * `hosts`, or under one. The WebView runs the app's scripts in every page it
- * loads, and a link can lead off the sites to a page that has replaced the
- * language's own functions to pass a check or to read the script that calls
- * them. So this uses nothing a page can replace: `location` is fixed by the
- * browser, and the comparison is done with operators alone. It carries
- * nothing worth reading, and nothing else of a script runs unless it is true.
- */
-function onSite(hosts: string[]): string {
-  return `(function () {
-    'use strict';
-    try {
-      var hosts = ${literal(hosts)};
-      var here = location.hostname;
-      if (location.protocol !== 'https:' || typeof here !== 'string') return false;
-      for (var i = 0; i < hosts.length; i++) {
-        var host = hosts[i];
-        var at = here.length - host.length;
-        if (at < 0 || (at > 0 && here[at - 1] !== '.')) continue;
-        var same = true;
-        for (var j = 0; j < host.length; j++) { if (here[at + j] !== host[j]) { same = false; break; } }
-        if (same) return true;
-      }
-    } catch (e) {}
-    return false;
-  })()`;
-}
-
-/**
  * Starts the collector. The WebView runs its scripts twice per page (before
  * and after load); the second run finds the collector and leaves it alone.
  */
 export function buildCollectorScript(config: CollectorConfig, onScreen: boolean): string {
   // Only a page on a host some definition names gets a collector; anywhere
   // else gets nothing: no device id, no settings, no handle. The check comes
-  // first and alone (see onSite).
+  // first and alone (see pageGuard.ts).
   return `
 if (${onSite(hostsOf(config))}) (function () {
   'use strict';
@@ -220,8 +193,10 @@ true;
 `;
 }
 
+// A collector only ever runs on a site's own page, so that is the only
+// place these look for one.
 function call(body: string): string {
-  return `try { var c = window.${HANDLE}; if (c) { ${body} } } catch (e) {} true;`;
+  return onSiteOnly(SITE_HOSTS, `var c = window.${HANDLE}; if (c) { ${body} }`);
 }
 
 /** Tells the collector whether the user can see this page. */
@@ -244,5 +219,5 @@ export function buildCollectorUpdateScript(config: CollectorConfig): string {
 
 /** Stops collecting on a page that is already open. */
 export function buildCollectorStopScript(): string {
-  return `try { var c = window.${HANDLE}; if (c) { c.stop(); delete window.${HANDLE}; } } catch (e) {} ${saverCall()} true;`;
+  return onSiteOnly(SITE_HOSTS, `try { var c = window.${HANDLE}; if (c) { c.stop(); delete window.${HANDLE}; } } catch (e) {} ${saverCall()}`);
 }

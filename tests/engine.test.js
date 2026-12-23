@@ -230,6 +230,19 @@ function unitChecks() {
   const away = { 'https://www.youtube.com/watch?v=1': 'www.youtube.com', 'http://news.example': 'news.example', 'https://x.com.evil.example/home': 'x.com.evil.example', 'https://user@EVIL.example:8443/x': 'evil.example',
     'https://www.instagram.com/p/abc/': null, 'https://x.com/home': null, 'https://help.instagram.com/': null, 'https://l.instagram.com/?u=1': null, 'https://mobile.twitter.com/a': null, 'about:blank': null, '': null };
   for (const [url, host] of Object.entries(away)) check(S, `off-site host of ${url || '(empty)'}`, mobile.offSiteHost(url) === host, String(mobile.offSiteHost(url)));
+  // A page can be made by another page and have no address of its own. One
+  // made off the sites is off the sites, so the bar that says where you are stays.
+  const made = { 'blob:https://evil.example/0a1b-2c3d': 'evil.example', 'blob:null/0a1b': mobile.NO_ADDRESS, 'BLOB:https://x.com.evil.example/1': 'x.com.evil.example', 'blob:blob:https://evil.example/1': 'evil.example',
+    'data:text/html,<h1>Log in to Instagram</h1>': mobile.NO_ADDRESS, 'DATA:text/html;base64,AAAA': mobile.NO_ADDRESS, 'blob:https://www.instagram.com/0a1b-2c3d': null, 'blob:https://x.com/9': null, 'blob:http://x.com/9': mobile.NO_ADDRESS };
+  for (const [url, host] of Object.entries(made)) check(S, `off-site host of ${url.slice(0, 40)}`, mobile.offSiteHost(url) === host, String(mobile.offSiteHost(url)));
+  const loads = [
+    ['https://evil.example/next', 'https://evil.example/', true], ['data:text/html,<h1>Log in</h1>', 'https://evil.example/', false], ['blob:https://evil.example/1', 'https://evil.example/', false],
+    ['data:text/html,x', 'data:text/html,y', false], ['blob:https://www.instagram.com/1', 'https://www.instagram.com/', true], ['data:image/png;base64,AAAA', 'https://x.com/home', true],
+    ['about:blank', 'https://evil.example/', true], ['instagram://user?username=a', 'https://www.instagram.com/', false], ['intent://x.com/#Intent;end', 'https://x.com/home', false], ['https://www.instagram.com/', '', true],
+  ];
+  for (const [url, from, want] of loads) check(S, `${want ? 'may' : 'may not'} load ${url.slice(0, 32)} from ${from.slice(0, 28) || '(the start)'}`, mobile.mayLoad(url, from) === want, String(mobile.mayLoad(url, from)));
+  check(S, 'only a web address is offered to the phone\'s browser', mobile.isWebAddress('https://evil.example/') && mobile.isWebAddress('HTTP://a.example') && !mobile.isWebAddress('blob:https://evil.example/1') && !mobile.isWebAddress('data:text/html,x') && !mobile.isWebAddress(''), '');
+  check(S, 'the app\'s scripts are kept to the sites\' own hosts', mobile.SITE_HOSTS.slice().sort().join() === 'instagram.com,mobile.twitter.com,mobile.x.com,twitter.com,www.instagram.com,www.twitter.com,www.x.com,x.com', mobile.SITE_HOSTS.join());
   const counting = view.statusCard('instagram', true, read);
   const reached = view.statusCard('instagram', true, view.readState(say({ ...honest, limit: { state: 'reached', usedSeconds: 1900, allowedSeconds: 1800 } }), 'instagram'));
   check(S, 'the card shows the count and today\'s minutes', counting.tone === 'live' && counting.number === '3' && counting.sub === '10 of 30 minutes used today' && Math.abs(counting.share - 1 / 3) < 0.001, JSON.stringify(counting));

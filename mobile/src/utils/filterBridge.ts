@@ -1,5 +1,10 @@
 import { ENGINE_SOURCE } from '../generated/sharedEngine';
-import { EnabledMap, SettingsMap } from './filters';
+import { EnabledMap, SITE_HOSTS, SettingsMap } from './filters';
+import { onSiteExpr, onSiteOnly, strictly } from './pageGuard';
+
+// Every script here runs only on the sites' own pages, and as a strict
+// function: see pageGuard.ts for why. A page a link led to gets nothing.
+const ENGINE = 'window.__INSTA_INJECTOR';
 
 /**
  * Builds the JavaScript injected into the WebView: the shared engine from
@@ -10,10 +15,11 @@ import { EnabledMap, SettingsMap } from './filters';
  */
 export function buildInjectScript(enabledMap: EnabledMap, settings: SettingsMap): string {
   return `
-(function () {
+if (${onSiteExpr(SITE_HOSTS)}) (function () {
+  'use strict';
   try {
 ${ENGINE_SOURCE}
-    var api = window.__INSTA_INJECTOR;
+    var api = ${ENGINE};
     var defs = window.__INSTA_FILTERS;
     if (api && defs) api.initFilters(defs, ${JSON.stringify(enabledMap)}, ${JSON.stringify(settings)});
   } catch (e) { /* never let injection throw into the page */ }
@@ -24,7 +30,7 @@ true;
 
 /** Shows the engine's toast inside the page. */
 export function buildToastScript(message: string): string {
-  return `window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.notify(${JSON.stringify(message)}); true;`;
+  return onSiteOnly(SITE_HOSTS, `var api = ${ENGINE}; if (api) api.notify(${JSON.stringify(message)});`);
 }
 
 /**
@@ -32,7 +38,7 @@ export function buildToastScript(message: string): string {
  * it. A page still loading picks them up from the inject script instead.
  */
 export function buildUpdateScript(enabledMap: EnabledMap, settings: SettingsMap): string {
-  return `window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.updateFilters(${JSON.stringify(enabledMap)}, ${JSON.stringify(settings)}); true;`;
+  return onSiteOnly(SITE_HOSTS, `var api = ${ENGINE}; if (api) api.updateFilters(${JSON.stringify(enabledMap)}, ${JSON.stringify(settings)});`);
 }
 
 /**
@@ -45,7 +51,8 @@ export function buildForegroundScript(onScreen: boolean): string {
   const pause = onScreen
     ? ''
     : `document.querySelectorAll('video, audio').forEach(function (m) { m.pause(); });`;
-  return `try { window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.setForeground(${onScreen}); ${pause} } catch (e) {} true;`;
+  // Sound stops on any page; the engine is told only on a site's own.
+  return strictly(`if (${onSiteExpr(SITE_HOSTS)}) { var api = ${ENGINE}; if (api) api.setForeground(${onScreen}); } ${pause}`);
 }
 
 /**
@@ -54,5 +61,5 @@ export function buildForegroundScript(onScreen: boolean): string {
  * `readState` in settingsView checks before anything is shown from it.
  */
 export function buildStateScript(report = 'null'): string {
-  return `try { var s = window.__INSTA_INJECTOR && window.__INSTA_INJECTOR.inspect(); if (s) window.ReactNativeWebView.postMessage(JSON.stringify({ qf: 1, kind: 'state', state: s, report: ${report} })); } catch (e) {} true;`;
+  return onSiteOnly(SITE_HOSTS, `var s = ${ENGINE} && ${ENGINE}.inspect(); if (s) window.ReactNativeWebView.postMessage(JSON.stringify({ qf: 1, kind: 'state', state: s, report: ${report} }));`);
 }

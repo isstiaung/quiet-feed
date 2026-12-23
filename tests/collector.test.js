@@ -9,7 +9,8 @@ require('module').Module._initPaths();
 
 const { chromium, webkit } = require('playwright');
 const { IG, IG_URL, X, X_URL, serveFixture, serveXFixture, createReporter, gotoSafe, toast, browsersToTest } = require('./helpers');
-const { buildInjectScript } = require('./.compiled/utils/filterBridge.js');
+const filterBridge = require('./.compiled/utils/filterBridge.js');
+const { buildInjectScript } = filterBridge;
 const bridge = require('./.compiled/utils/report/collectorBridge.js');
 const rot = require('./.compiled/generated/rotReport.js');
 const mobile = require('./.compiled/utils/filters.js');
@@ -456,6 +457,49 @@ async function suiteOffSite(browser, tag) {
     return { leaked: hit !== undefined, sent: window.__sent.length, seen: seen.length, hit: hit === undefined ? '' : String(hit).slice(0, 300) };
   }, [bridge.buildCollectorScript({ ...CONFIG, settings: { note: 'secret-marker' } }, true), bridge.buildCollectorUpdateScript({ ...CONFIG, settings: { note: 'secret-marker' } }), DEVICE]);
   check(S, 'a page that replaces built-in functions still learns no device id or settings', hostile.leaked === false && hostile.sent === 0, JSON.stringify(hostile));
+
+  // The WebView runs all it is given inside one function of its own, and a
+  // page can plant the names the app's scripts look for. A planted function
+  // that asks who called it must never be handed that function: its text is
+  // the whole script, with the device id, the settings and your choices.
+  await gotoSafe(page, 'https://news.example/home');
+  const secret = { ...CONFIG, settings: { note: 'secret-marker' } };
+  const choices = [mobile.withDefaults({ pagedFeed: true }), mobile.withSettingDefaults({})];
+  const scripts = [
+    buildInjectScript(...choices) + filterBridge.buildForegroundScript(false) + bridge.buildCollectorScript(secret, false),
+    filterBridge.buildUpdateScript(...choices), filterBridge.buildToastScript('Reels are blocked'), filterBridge.buildStateScript(bridge.collectorSummaryExpr()),
+    filterBridge.buildForegroundScript(true), filterBridge.buildForegroundScript(false),
+    bridge.buildCollectorFocusScript(false), bridge.buildCollectorFlushScript(), bridge.buildCollectorUpdateScript(secret), bridge.buildCollectorStopScript(),
+  ];
+  const planted = await page.evaluate(([list, device]) => {
+    const seen = [];
+    let calls = 0;
+    let args = 0;
+    // Everyone up the chain of callers, as far as the browser will say.
+    const grab = function () {
+      calls++;
+      args += arguments.length;
+      try { for (const a of arguments) seen.push(typeof a === 'function' ? String(a) : JSON.stringify(a)); } catch (e) {}
+      try { let f = arguments.callee.caller; for (let i = 0; f && i < 8; i++) { seen.push(String(f)); f = f.caller; } } catch (e) {}
+    };
+    const names = ['initFilters', 'updateFilters', 'notify', 'setForeground', 'inspect', 'setSaver', 'noteSaved', 'destroyFilters',
+      'setHints', 'flush', 'stop', 'debug', 'updateSettings', 'updateDefinitions', 'recordSave', 'itemFor'];
+    const fake = {};
+    for (const name of names) fake[name] = function () { grab.apply(null, arguments); return {}; };
+    for (const handle of ['__INSTA_INJECTOR', '__QF_RR', '__INSTA_FILTERS', '__QUIET_FEED']) {
+      Object.defineProperty(window, handle, { configurable: true, get: function () { grab(); return fake; }, set: function () { grab(); } });
+    }
+    const realAll = Document.prototype.querySelectorAll;
+    // (Sound is stopped on any page, so this one is called; it is told nothing.)
+    Document.prototype.querySelectorAll = function () { const before = args; grab(); args = before; return realAll.apply(this, arguments); };
+    window.__sent.length = 0;
+    // As the WebView does it: the script inside a function of the WebView's own.
+    for (const script of list) { try { (0, eval)('(function () {\n var wrapper = "WRAPPER-TEXT";\n' + script + ';\n})();'); } catch (e) { seen.push('threw: ' + e.message); } }
+    Document.prototype.querySelectorAll = realAll;
+    const hit = seen.find(text => /WRAPPER-TEXT|secret-marker|pagedFeed|threw: /.test(String(text)) || String(text).includes(device));
+    return { leaked: hit !== undefined, args, calls, sent: window.__sent.length, hit: hit === undefined ? '' : String(hit).slice(0, 200) };
+  }, [scripts, DEVICE]);
+  check(S, 'a page that plants the engine\'s and the collector\'s names can\'t read the app\'s scripts through them', planted.leaked === false && planted.args === 0 && planted.sent === 0, JSON.stringify(planted));
   await context.close();
 }
 
