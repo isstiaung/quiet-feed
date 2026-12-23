@@ -116,7 +116,7 @@ Off by default; what it does and sends is in the README under "Privacy".
   Android's background scheduler.
 - The collector that runs inside the pages is Rot Report's, not ours. It is
   copied into `mobile/vendor/rot-report/` with
-  `node scripts/update-rot-report.js <path to the info-diet repo>`, then
+  `node scripts/update-rot-report.js <path to the Rot Report repo>`, then
   `npm run sync`. Read the diff before committing: it runs in the sites'
   pages. `tests/collector.test.js` runs it beside the filters on the mock
   pages.
