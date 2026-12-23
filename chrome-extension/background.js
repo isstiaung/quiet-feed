@@ -33,24 +33,36 @@ chrome.runtime.onInstalled.addListener((details) => {
 // kept", and the page then presses the site's own bookmark.
 const ROT_REPORT_ID = 'nhcejipnkmlobheepoiljoggjffamkjp';
 
-function siteOf(address) {
+// An address on one of the sites, as { site, url }, or null. Only plain
+// https counts: no other scheme, no port, no name or password in it. The
+// address handed on is put together again from the host and the path, so
+// nothing else a page put in it travels.
+function siteAddress(address) {
   try {
-    return self.__INSTA_FILTER_STATE.siteForHost(new URL(address).hostname);
+    const u = new URL(address);
+    if (u.protocol !== 'https:' || u.port || u.username || u.password) return null;
+    const site = self.__INSTA_FILTER_STATE.siteForHost(u.hostname);
+    return site ? { site, url: 'https://' + u.hostname + u.pathname } : null;
   } catch (e) {
     return null;
   }
 }
 
+// A post's id as the sites write them: letters, digits and a few marks.
+const ITEM_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+const isItemId = id => typeof id === 'string' && ITEM_ID.test(id);
+
 const QUIET_REASONS = ['unpaired', 'not_recording'];
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+function onPageMessage(message, sender, sendResponse) {
   if (!message || (message.type !== 'quiet-feed:save' && message.type !== 'quiet-feed:unsave')) return;
   const undo = message.type === 'quiet-feed:unsave';
   const tab = sender && sender.tab;
-  const site = sender && sender.frameId === 0 ? siteOf(sender.url) : null;
-  const post = siteOf(message.url);
+  const page = sender && sender.frameId === 0 ? siteAddress(sender.url) : null;
+  const post = siteAddress(message.url);
+  const site = page && page.site;
   // Only a post on the site's own pages, from the tab's main page.
-  if (!tab || !site || !post || post.id !== site.id || typeof message.id !== 'string' || !message.id) {
+  if (!tab || !site || !post || post.site.id !== site.id || !isItemId(message.id)) {
     sendResponse(false);
     return;
   }
@@ -61,7 +73,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       tabId: tab.id,
       platform: site.id,
       item_id: message.id,
-      url: message.url,
+      url: post.url,
       at: typeof message.at === 'number' ? message.at : Date.now(),
     }, (reply) => {
       // No answer at all means Rot Report isn't installed: say nothing of it.
@@ -79,15 +91,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
   return true;
-});
+}
+chrome.runtime.onMessage.addListener(onPageMessage);
 
 // Rot Report saves a post by itself when you press the site's own bookmark.
 // It says so here, { type: 'saved', tabId, item_id }, and the page shows a
-// message. Only Rot Report is listened to, and only the post's id is passed
-// on. Answers { ok: true } when the message was shown.
+// message. Only Rot Report is listened to (the manifest lets no other
+// extension, and no web page, connect at all), and only the post's id is
+// passed on. Answers { ok: true } when the message was shown.
 function onRotReportMessage(message, sender, sendResponse) {
   if (!sender || sender.id !== ROT_REPORT_ID || !message || message.type !== 'saved') return;
-  if (!Number.isInteger(message.tabId) || typeof message.item_id !== 'string' || !message.item_id) {
+  if (!Number.isInteger(message.tabId) || !isItemId(message.item_id)) {
     sendResponse({ ok: false });
     return;
   }

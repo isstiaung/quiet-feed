@@ -69,9 +69,10 @@ The app's Settings screen (the gear at the top right) works the same way: it
 opens on the site you were looking at, with the same sections, the count of
 things hidden on the open page, and today's time. "Share diagnostics" hands
 what Quiet Feed is doing on that page to whichever app you pick, for
-reporting a problem. With reporting on, it adds whether reporting is running
-on that page, how many posts it sees and how the last Save went, and never
-anything from the posts themselves.
+reporting a problem. That includes the page's path (which profile or post
+is open), so read it before you send it. With reporting on, it adds whether
+reporting is running on that page, how many posts it sees and how the last
+Save went, and never anything from the posts themselves.
 
 Blocked pages are stopped by URL, so they keep working when a site changes
 its page layout. Everything else hides page elements, which can break when a
@@ -173,7 +174,11 @@ own.
 - The app stores your choices on the device.
 - Today's count for the daily limit stays on your device. The extension
   keeps it in its own storage, where the site can't read or change it. The
-  app keeps it in the site's local storage inside the app.
+  app keeps it in the site's local storage inside the app, where the site
+  could read or change it.
+- In the app, Quiet Feed's code runs inside the site's page, so the site
+  could see that it is there and what it has hidden. In the extension the
+  two are kept apart by the browser.
 
 ### Reporting to your own Rot Report server (Android app, off by default)
 
@@ -185,8 +190,9 @@ server", and pair the phone with a code from your server's dashboard.
 
 With it on, the app sends to the address you typed, and nowhere else:
 
-- the pages you open on Instagram and X: address without its query, title,
-  how long you spent;
+- the pages you open on Instagram and X: address, title, how long you
+  spent. The address is sent without its query, except on search pages,
+  where what you searched for is kept (and on Instagram's home, which feed);
 - the posts you see: who posted, the text (shortened by your server's
   settings), how long each was on screen, and whether you skipped, opened or
   saved it. A post you save with One at a Time is sent with its address and
@@ -198,14 +204,19 @@ With it on, the app sends to the address you typed, and nowhere else:
   author. Never its text.
 
 It never sends messages: Instagram's and X's message pages are not read at
-all, and nor are login pages. It never sends your password, cookies or
-anything you type.
+all, and nor are login and account pages. It never sends your password or
+cookies, and nothing you type except a search.
 
 How it is kept safe:
 
 - The token that lets the phone send is kept in the phone's encrypted
-  storage. It can only send; it can't read anything back from your server.
-  The code that runs inside the sites' pages is never given it.
+  storage. It can send, and it can fetch your server's settings for this
+  phone and the rules for reading a site's layout. It can't read back
+  anything you have sent. The code that runs inside the sites' pages is
+  never given it.
+- That code runs only on the two sites' own pages. What it hands the app is
+  kept only if it is about the site the page is on and not about a page the
+  rules treat as private.
 - Only https addresses are accepted.
 - Records are sent every five minutes while the app is open (a post you
   save is sent at once), and by a background job about
@@ -216,10 +227,12 @@ How it is kept safe:
 - Your server can update the rules for reading a site's layout. The app only
   accepts an update that is signed with one of the two keys built into the
   app (the one in use and a standby), and never
-  one that would start reading a page the built-in rules treat as private.
+  one that would start reading a page the built-in rules treat as private,
+  or a site other than these two.
 
-The browser extension has none of this. It is unchanged: it asks only for
-`storage` and talks to no server.
+The browser extension has none of this. It asks only for `storage` and
+`activeTab` and talks to no server; a saved post goes to the Rot Report
+extension, if you have it, as described above.
 
 ## How it works
 

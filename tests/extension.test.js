@@ -324,6 +324,26 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     }));
     check('when Rot Report can\'t take a save back, you are told and the post stays saved', notUndone.mark === 'save' && /Couldn't undo this save/.test(notUndone.toast), JSON.stringify(notUndone));
 
+    // What is handed to Rot Report is a plain https address on the site and
+    // an id that looks like one, whatever the page sent.
+    const hand = (message, sender) => worker.evaluate(([m, s, tabId]) => new Promise(done => {
+      self.__sent = [];
+      self.__reply = { ok: true };
+      const from = Object.assign({ tab: { id: tabId }, frameId: 0, url: 'https://x.com/home' }, s || {});
+      const answered = onPageMessage(Object.assign({ type: 'quiet-feed:save', id: '5', url: 'https://x.com/u/status/5' }, m), from, kept => done({ kept, sent: self.__sent.map(x => x.message) }));
+      if (answered !== true) setTimeout(() => done({ kept: 'no answer', sent: self.__sent.map(x => x.message) }), 50);
+    }), [message, sender, xTabId]);
+    const plain = await hand({ url: 'https://x.com/u/status/5?ref=evil#frag' });
+    check('a post\'s address is handed on without what a page added to it', plain.kept === true && plain.sent.length === 1 && plain.sent[0].url === 'https://x.com/u/status/5' && plain.sent[0].item_id === '5', JSON.stringify(plain));
+    const odd = [];
+    for (const url of ['http://x.com/u/status/5', 'https://x.com:8443/u/status/5', 'https://someone@x.com/u/status/5', 'ftp://x.com/u/status/5', 'https://www.instagram.com/p/abc/', 'https://x.com.evil.example/u/status/5', 'javascript:alert(1)']) odd.push(await hand({ url }));
+    for (const id of ['', '<img src=x>', 'a'.repeat(200), 5, null]) odd.push(await hand({ id }));
+    odd.push(await hand({}, { url: 'http://x.com/home' }), await hand({}, { url: 'https://x.com:444/home' }), await hand({}, { frameId: 3 }));
+    check('an address that is not plain https on the same site, or an id that is no id, is not handed on', odd.every(o => o.kept === false && o.sent.length === 0), JSON.stringify(odd.map(o => [o.kept, o.sent.length])));
+    const manifest = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
+    check('only Rot Report\'s extension may connect to this one, and no web page', JSON.stringify(manifest.externally_connectable) === '{"ids":["nhcejipnkmlobheepoiljoggjffamkjp"]}'
+      && (await worker.evaluate(() => ROT_REPORT_ID)) === manifest.externally_connectable.ids[0], JSON.stringify(manifest.externally_connectable));
+
     // The site's own bookmark, in the ordinary feed: Rot Report saves the post
     // by itself and tells Quiet Feed, which says so on that tab.
     await worker.evaluate(() => new Promise(done => chrome.storage.sync.get(['enabledFilters'], r => {
@@ -339,8 +359,9 @@ const check = (name, ok, detail) => report.check('extension', name, ok, detail);
     });
     const stranger = await tell({ type: 'saved', tabId: xTabId, item_id: '1' }, 'a'.repeat(32));
     const nonsense = await tell({ type: 'saved', tabId: 'x', item_id: '1' });
+    const noId = await tell({ type: 'saved', tabId: xTabId, item_id: '<b>1</b>' });
     const quiet = await said();
-    check('only a proper message from Rot Report shows "Saved to Rot Report"', stranger === 'ignored' && nonsense.ok === false && quiet.text === null, JSON.stringify({ stranger, nonsense, quiet }));
+    check('only a proper message from Rot Report shows "Saved to Rot Report"', stranger === 'ignored' && nonsense.ok === false && noId.ok === false && quiet.text === null, JSON.stringify({ stranger, nonsense, noId, quiet }));
     const told = await tell({ type: 'saved', tabId: xTabId, item_id: '1' });
     const shown = await said();
     check('a post Rot Report kept from the site\'s own bookmark is announced in the ordinary feed', told.ok === true && shown.mode === null && shown.text === 'Quiet Feed: Saved to Rot Report', JSON.stringify({ told, shown }));
