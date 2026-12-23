@@ -1,0 +1,9 @@
+# Everything is reviewed by the maintainer. These paths are named so that a
+# change to them always asks for that review once "require review from code
+# owners" is on: the code vendored from Rot Report and its signing keys, the
+# workflows that build and sign releases, and the extension's manifest.
+*                                 @isstiaung
+/mobile/vendor/                   @isstiaung
+/.github/                         @isstiaung
+/scripts/                         @isstiaung
+/chrome-extension/manifest.json   @isstiaung

@@ -15,7 +15,8 @@ and a fix is released as a new version when one is needed.
 ## What Quiet Feed has access to
 
 - The extension runs only on instagram.com, x.com and twitter.com, and asks
-  for the `storage` permission alone.
+  for two permissions: `storage` and `activeTab`. The only other extension
+  that may message it is Rot Report's; no web page may.
 - The extension makes no network requests of its own and collects nothing.
 - Neither reads form fields, cookies or tokens. In the app you log in on
   the site's own page inside a web view.

@@ -143,6 +143,13 @@ async function unitDefinitions() {
   check(S, 'if the signature code can\'t load, nothing is accepted and nothing breaks', bare2.stdout === 'SAFE', bare2.stdout + bare2.stderr.slice(0, 300));
 
   const shipped = rot.DEFINITIONS_PUBLIC_KEYS;
+  // Written out here on purpose. The keys come from mobile/vendor/rot-report,
+  // and the list of hashes that guards those files sits beside them, so one
+  // change could swap a key and its hash together. It can't also be this
+  // line without anyone reading it. When Rot Report changes a key, change it
+  // here in the same pull request and say so.
+  check(S, 'the keys a site definition may be signed with are the two named in this test',
+    shipped.join(' ') === 'FcJf1lcUdxF8NP9GqMD0nw0LEEwSqZ8/t1j8Jj/7P2Y= Gu55quy4afD+pbtwqHGoYWmvDyh3BWfIcLOYuqF19RM=', shipped.join(' '));
   check(S, 'the build ships two different real Ed25519 public keys', shipped.length === 2 && shipped[0] !== shipped[1] &&
     shipped.every(k => !defs.isPlaceholderKey(k) && (bytes.base64Decode(k) || []).length === 32), JSON.stringify(shipped));
   check(S, 'the shipped definitions are for the app\'s two sites', Object.keys(rot.BUNDLED_DEFINITIONS).sort().join() === 'instagram,x' &&
