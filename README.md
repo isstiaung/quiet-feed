@@ -24,6 +24,13 @@ as a zip and the Android app as an APK, or you can build both yourself.
 Every filter can be switched on or off. All of them start on, except Daily
 Time Limit and One at a Time.
 
+<p>
+  <img src="docs/popup-instagram.png" width="300" alt="The extension's popup on Instagram: 18 things hidden on this page, with a switch for each filter">
+  <img src="docs/popup-x.png" width="300" alt="The extension's popup on X, with a switch for each filter">
+</p>
+
+The extension's popup, here on the invented pages the tests use.
+
 ### Instagram
 
 | Filter | Effect |
