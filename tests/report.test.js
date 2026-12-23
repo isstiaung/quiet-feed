@@ -13,9 +13,9 @@ require('module').Module._initPaths();
 const { createReporter } = require('./helpers');
 const bytes = require('./.compiled/utils/report/bytes.js');
 const defs = require('./.compiled/utils/report/definitions.js');
-const { RecordBuffer, tombstoneCovers, MAX_BATCH_RECORDS, MAX_BUFFERED } = require('./.compiled/utils/report/buffer.js');
+const { RecordBuffer, tombstoneCovers, MAX_BATCH_RECORDS, MAX_BUFFERED, MAX_BUFFERED_BYTES } = require('./.compiled/utils/report/buffer.js');
 const client = require('./.compiled/utils/report/client.js');
-const { Reporter, BACKOFF_START_MS, REFRESH_EVERY_MS } = require('./.compiled/utils/report/reporter.js');
+const { Reporter, BACKOFF_START_MS, REFRESH_EVERY_MS, MAX_PAGE_MESSAGES_PER_MINUTE } = require('./.compiled/utils/report/reporter.js');
 const { ulid, isUlid } = require('./.compiled/utils/report/ulid.js');
 const rot = require('./.compiled/generated/rotReport.js');
 const text = require('./.compiled/utils/report/text.js');
@@ -177,6 +177,15 @@ function unitBuffer() {
   b = new RecordBuffer();
   for (let i = 0; i < MAX_BUFFERED + 50; i++) b.add(item('i' + i));
   check(S, 'the oldest records go when the buffer is full', b.size === MAX_BUFFERED && !b.snapshot().records.some(r => r.id === 'i0') && b.snapshot().records.some(r => r.id === 'i' + (MAX_BUFFERED + 49)), String(b.size));
+  // Few records, but huge ones: the size is capped too.
+  const heavy = new RecordBuffer();
+  const pad = 'x'.repeat(40_000);
+  for (let i = 0; i < 300; i++) heavy.add(item('big' + i, { text: pad }));
+  const heavyBytes = JSON.stringify(heavy.snapshot().records).length;
+  check(S, 'the oldest records go when the buffer is too big, however few they are', heavy.size < 300 && heavy.size > 100 && heavyBytes <= MAX_BUFFERED_BYTES + 50_000 && heavy.snapshot().records.some(r => r.id === 'big299') && !heavy.snapshot().records.some(r => r.id === 'big0'), `${heavy.size} records, ${heavyBytes} bytes`);
+  heavy.settle(heavy.nextBatch(1000));
+  for (let i = 0; i < 100; i++) heavy.add(item('small' + i));
+  check(S, 'and room freed by sending is room again', heavy.snapshot().records.filter(r => /^small/.test(r.id)).length === 100, String(heavy.size));
 
   const T = (target_type, target, at = 5000) => ({ target_type, target, at });
   check(S, 'deleting a visit covers it and its items', tombstoneCovers(visit('v1'), T('visit', 'v1', 0)) && tombstoneCovers(item('i1'), T('visit', 'v1', 0)) && !tombstoneCovers(visit('v2'), T('visit', 'v1', 0)), '');
@@ -203,7 +212,7 @@ function unitBuffer() {
 // ── A pretend Rot Report server ──
 function fakeServer() {
   const s = {
-    calls: [], code: 'ABCDE-12345', token: 'idt_test_token_1234', settings: { version: 1, tombstones: [] }, etag: '"1"',
+    calls: [], code: 'ABCDE-12345', token: 'idt_test_token_1234', settings: { version: 1, thresholds: { wpm: 201 }, tombstones: [] }, etag: '"1"',
     files: {}, received: [], ingestStatus: 200, settingsStatus: null, rejectIds: [], maxRecords: Infinity,
   };
   const reply = (status, body, headers = {}) => ({
@@ -300,7 +309,7 @@ async function unitReporter() {
   check(S, 'pairing names the phone, and sends nothing else', Object.keys(sentPair).sort().join() === 'code,device_name' && sentPair.device_name === 'Quiet Feed on Pixel 8', JSON.stringify(sentPair));
   await reporter.sync();
   const config = reporter.collectorConfig();
-  check(S, 'paired: the pages get a device id, settings and the shipped definitions', reporter.getState().status === 'ready' && isUlid(config.deviceId) && config.settings.version === 1 && config.definitions.length === 2 && config.definitions[0] === BUNDLED.x, JSON.stringify(reporter.getState()));
+  check(S, 'paired: the pages get a device id, settings and the shipped definitions', reporter.getState().status === 'ready' && isUlid(config.deviceId) && config.settings.thresholds.wpm === 201 && config.definitions.length === 2 && config.definitions[0] === BUNDLED.x, JSON.stringify(reporter.getState()));
   check(S, 'the token is kept only in the encrypted store', stores.token.value === server.token && !stores.state.value.includes('idt_') && !JSON.stringify(config).includes('idt_'), '');
   check(S, 'every call goes to the paired server over https', server.calls.every(c => c.url.startsWith('https://rot.test/')), server.calls.map(c => c.url).join());
 
@@ -309,7 +318,7 @@ async function unitReporter() {
   check(S, 'refuses a record from any other page', !reporter.accept(message(visit('v2', { device_id: DEV })), 'https://evil.test') && !reporter.accept(message(visit('v2', { device_id: DEV })), 'https://x.com.evil.test'), '');
   check(S, 'refuses a record for another device or source', !reporter.accept(message(visit('v2')), X_ORIGIN) && !reporter.accept(message(visit('v2', { device_id: DEV, source: 'extension' })), X_ORIGIN), '');
   check(S, 'refuses other messages', !reporter.accept('hello', X_ORIGIN) && !reporter.accept('{"kind":"record"}', X_ORIGIN) && reporter.getState().waiting === 1, '');
-  reporter.accept(message(item('i1', { device_id: DEV })), 'https://www.instagram.com');
+  reporter.accept(message(item('i1', { device_id: DEV, platform: 'instagram' })), 'https://www.instagram.com');
 
   await reporter.sync(true);
   const ingest = server.calls.filter(c => c.url.endsWith('/ingest'));
@@ -348,7 +357,7 @@ async function unitReporter() {
 
   // Deletions made on the server reach the phone's waiting records.
   reporter.accept(message(visit('v5', { device_id: DEV, started_at: clock.now - 10 })), X_ORIGIN);
-  reporter.accept(message(visit('v6', { device_id: DEV, domain: 'instagram.com', started_at: clock.now - 10 })), 'https://www.instagram.com');
+  reporter.accept(message(visit('v6', { device_id: DEV, domain: 'instagram.com', url: 'https://www.instagram.com/', started_at: clock.now - 10 })), 'https://www.instagram.com');
   server.settings = { version: 2, tombstones: [{ target_type: 'domain', target: 'x.com', at: clock.now }] };
   server.etag = '"2"';
   server.ingestStatus = 500;
@@ -509,7 +518,7 @@ async function unitReporterHardening() {
   ctx = setup();
   DEV = await pairUp(ctx);
   ctx.clock.now += REFRESH_EVERY_MS + 1;
-  ctx.server.settings = { version: 2, tombstones: [] };
+  ctx.server.settings = { version: 2, thresholds: { wpm: 202 }, tombstones: [] };
   ctx.server.etag = '"2"';
   ctx.server.down = true;
   await ctx.reporter.sync();
@@ -517,7 +526,7 @@ async function unitReporterHardening() {
   const ordinary = ctx.reporter.sync();
   const forced = ctx.reporter.sync(true);
   await Promise.all([ordinary, forced]);
-  check(S, 'a forced send runs even when an ordinary one was waiting out a failure', ctx.reporter.collectorConfig().settings.version === 2, JSON.stringify(ctx.reporter.collectorConfig().settings));
+  check(S, 'a forced send runs even when an ordinary one was waiting out a failure', ctx.reporter.collectorConfig().settings.thresholds.wpm === 202, JSON.stringify(ctx.reporter.collectorConfig().settings));
 
   // Records gathered for one server never go to the next.
   ctx = setup();
@@ -582,10 +591,10 @@ async function unitReporterHardening() {
   ctx.clock.now += 400 * 86_400_000;
   await ctx.reporter.sync(true);
   ctx.clock.now -= 400 * 86_400_000;
-  ctx.server.settings = { version: 9, tombstones: [] };
+  ctx.server.settings = { version: 9, thresholds: { wpm: 209 }, tombstones: [] };
   ctx.server.etag = '"9"';
   await ctx.reporter.sync();
-  check(S, 'settings still refresh after the phone\'s clock is set back', ctx.reporter.collectorConfig().settings.version === 9, JSON.stringify(ctx.reporter.collectorConfig().settings));
+  check(S, 'settings still refresh after the phone\'s clock is set back', ctx.reporter.collectorConfig().settings.thresholds.wpm === 209, JSON.stringify(ctx.reporter.collectorConfig().settings));
   ctx.server.down = true;
   ctx.clock.now += 400 * 86_400_000;
   await ctx.reporter.sync(true);
@@ -636,6 +645,59 @@ async function unitReporterHardening() {
   try { await again.load(); } catch (e) { threw = true; }
   const usable = again.collectorConfig();
   check(S, 'damaged stored definitions are dropped, not fatal', !threw && !!usable && usable.definitions.length === Object.keys(BUNDLED).length, `${threw} ${usable && usable.definitions.length}`);
+
+  // The collector runs in the site's page, so the site can hand the app
+  // anything and call it a record. Each is held to what a true one is.
+  ctx = setup();
+  ctx.server.settings = { version: 4, thresholds: { wpm: 204 }, exclusions: { extra_hosts: ['kept.example'] }, client_updates: { extension: { latest: '9.9.9' } },
+    tombstones: [{ target_type: 'domain', target: 'deleted.example', at: 5 }, { target_type: 'day', target: '2020-01-01', at: ctx.clock.now }] };
+  DEV = await pairUp(ctx);
+  const pageGets = ctx.reporter.collectorConfig().settings;
+  check(S, 'a page is given the settings its collector uses, and not the list of what you deleted', Object.keys(pageGets).sort().join() === 'exclusions,thresholds' && !/deleted\.example|tombstones|9\.9\.9/.test(JSON.stringify(ctx.reporter.collectorConfig())), JSON.stringify(pageGets));
+  const from = (record, page = X_ORIGIN) => {
+    try { return ctx.reporter.accept(message({ ...record, device_id: DEV }), page); } catch (e) { return 'threw ' + e.message; }
+  };
+  const T0 = ctx.clock.now;
+  const refused = list => list.map(([record, page]) => from(record, page)).join();
+  check(S, 'a record about another site than the page is on is refused',
+    refused([[visit('g1', { domain: 'bank.example', url: 'https://bank.example/accounts' })], [visit('g2', { url: 'https://bank.example/' })], [visit('g3', { domain: 'instagram.com', url: 'https://www.instagram.com/' })],
+      [visit('g3b', { url: 'http://x.com/home' })], [item('g4', { platform: 'instagram' })], [item('g5', { url: 'https://bank.example/p/1', saved_at: T0 })], [item('g5b'), 'https://www.instagram.com/']]) === 'false,false,false,false,false,false,false', '');
+  check(S, 'a record about a private page is refused, whatever the page says',
+    refused([[visit('g6', { url: 'https://x.com/messages/123' })], [visit('g6b', { url: 'https://x.com/i/chat' })], [item('g7', { url: 'https://x.com/messages/9', saved_at: T0 })]]) === 'false,false,false', '');
+  check(S, 'a record with a time no calendar holds is refused, and stops nothing',
+    refused([[visit('g8', { started_at: 1e300 })], [visit('g9', { started_at: 'soon' })], [item('g10', { first_seen_at: -5 })], [visit('g11', { utc_offset_min: 1e9 })], [visit('g12', { started_at: T0 + 3 * 86400000 })],
+      [item('g12b', { saved_at: 1e300 })], [visit('g12c', { started_at: undefined })]]) === 'false,false,false,false,false,false,false', '');
+  check(S, 'true records are still kept', from(visit('g13', { started_at: T0 - 5000 })) === true && from(item('g14', { first_seen_at: T0, saved_at: T0, url: 'https://x.com/someone/status/14' })) === true
+    && from(visit('g15', { domain: 'www.instagram.com', url: 'https://www.instagram.com/?variant=following' }), 'https://www.instagram.com/') === true
+    && from(item('g16', { platform: 'instagram', first_seen_at: T0 }), 'https://www.instagram.com/p/abc/') === true && ctx.reporter.getState().waiting === 4, String(ctx.reporter.getState().waiting));
+  // A flood from a page is cut off, and reading goes on a minute later.
+  let taken = 0;
+  for (let i = 0; i < MAX_PAGE_MESSAGES_PER_MINUTE + 300; i++) if (from(item('r' + i, { first_seen_at: T0 })) === true) taken++;
+  ctx.clock.now += 61_000;
+  check(S, 'a page that floods the app is cut off for a while', taken > 1000 && taken < MAX_PAGE_MESSAGES_PER_MINUTE && from(item('after', { first_seen_at: T0 })) === true, String(taken));
+
+  // A signed definition can't point the collector at another site.
+  ctx = setup();
+  DEV = await pairUp(ctx);
+  const xNow = () => ctx.reporter.collectorConfig().definitions.find(d => d.id === 'x');
+  ctx.server.files = { x: newer('x', { hosts: ['x.com', 'bank.example'] }) };
+  ctx.clock.now += 1;
+  await ctx.reporter.sync(true);
+  check(S, 'a definition that names another site is never used', xNow() === BUNDLED.x, xNow().version);
+  // Nor can an older signed one be put back by pairing the phone again.
+  ctx.server.files = { x: newer('x', { version: '2026.12.20-1' }) };
+  ctx.clock.now += 1;
+  await ctx.reporter.sync(true);
+  const tookNewest = xNow().version === '2026.12.20-1';
+  await ctx.reporter.pair('rot.test', 'ABCDE-12345');
+  ctx.server.files = { x: newer('x') };
+  ctx.clock.now += 1;
+  await ctx.reporter.sync(true);
+  check(S, 'pairing again can\'t put back an older definition than one already taken', tookNewest && xNow() === BUNDLED.x, xNow().version);
+  ctx.server.files = { x: newer('x', { version: '2026.12.21-1' }) };
+  ctx.clock.now += 1;
+  await ctx.reporter.sync(true);
+  check(S, 'a newer one than any taken is still taken', xNow().version === '2026.12.21-1', xNow().version);
 
   // Switching off stops a refresh that is already on its way.
   ctx = setup();

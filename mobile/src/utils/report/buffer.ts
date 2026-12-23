@@ -24,6 +24,8 @@ export const MAX_BATCH_BYTES = 900_000;
 export const MAX_RECORD_BYTES = 48_000;
 /** Oldest records are dropped beyond this, so a phone that never syncs can't fill up. */
 export const MAX_BUFFERED = 5_000;
+/** And beyond this much in all, however few records it takes to get there. */
+export const MAX_BUFFERED_BYTES = 6_000_000;
 const MAX_VISIT_DOMAINS = 1_000;
 
 interface Entry {
@@ -44,7 +46,9 @@ export function recordTime(r: CaptureRecord): number {
 
 /** `YYYY-MM-DD` of the record's time in the record's own time zone. */
 export function recordDay(r: CaptureRecord): string {
-  return new Date(recordTime(r) + (Number(r.utc_offset_min) || 0) * 60_000).toISOString().slice(0, 10);
+  const at = new Date(recordTime(r) + (Number(r.utc_offset_min) || 0) * 60_000);
+  // A time no calendar holds is no day at all.
+  return Number.isNaN(at.getTime()) ? '' : at.toISOString().slice(0, 10);
 }
 
 function domainMatches(domain: string, target: string): boolean {
@@ -93,6 +97,7 @@ export class RecordBuffer {
   private entries = new Map<string, Entry>();
   private visitDomains = new Map<string, string>();
   private seq = 0;
+  private bytes = 0;
   /** True when there is something storage hasn't seen. */
   dirty = false;
 
@@ -113,14 +118,21 @@ export class RecordBuffer {
     if (tombstones.some(t => tombstoneCovers(record, t, id => this.visitDomains.get(id)))) return false;
     const key = this.key(record);
     // Re-inserting keeps the map in "least recently updated first" order.
-    this.entries.delete(key);
+    this.remove(key);
     this.entries.set(key, { record, seq: ++this.seq, bytes });
-    while (this.entries.size > MAX_BUFFERED) {
-      const oldest = this.entries.keys().next().value as string;
-      this.entries.delete(oldest);
+    this.bytes += bytes;
+    while (this.entries.size > MAX_BUFFERED || (this.bytes > MAX_BUFFERED_BYTES && this.entries.size > 1)) {
+      this.remove(this.entries.keys().next().value as string);
     }
     this.dirty = true;
     return true;
+  }
+
+  private remove(key: string): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    this.entries.delete(key);
+    this.bytes -= entry.bytes;
   }
 
   private rememberDomain(visitId: string, domain: string): void {
@@ -153,7 +165,7 @@ export class RecordBuffer {
       const key = this.key(sent.record);
       const entry = this.entries.get(key);
       if (entry && entry.seq === sent.seq) {
-        this.entries.delete(key);
+        this.remove(key);
         this.dirty = true;
       }
     }
@@ -165,7 +177,7 @@ export class RecordBuffer {
     let removed = 0;
     for (const [key, entry] of Array.from(this.entries)) {
       if (tombstones.some(t => tombstoneCovers(entry.record, t, id => this.visitDomains.get(id)))) {
-        this.entries.delete(key);
+        this.remove(key);
         removed++;
       }
     }
@@ -177,6 +189,7 @@ export class RecordBuffer {
     if (this.entries.size || this.visitDomains.size) this.dirty = true;
     this.entries.clear();
     this.visitDomains.clear();
+    this.bytes = 0;
   }
 
   snapshot(): BufferSnapshot {
@@ -189,6 +202,7 @@ export class RecordBuffer {
   restore(snapshot: unknown): void {
     this.entries.clear();
     this.visitDomains.clear();
+    this.bytes = 0;
     const s = snapshot as BufferSnapshot;
     if (s && s.visitDomains && typeof s.visitDomains === 'object') {
       for (const id of Object.keys(s.visitDomains)) {

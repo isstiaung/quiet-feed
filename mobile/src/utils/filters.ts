@@ -103,13 +103,35 @@ export function isSiteUrl(url: string): boolean {
 }
 
 /**
+ * The hosts the app's scripts may run on, for the check at the top of every
+ * script (see pageGuard.ts): each site's own, taken from the pages the
+ * extension runs on.
+ */
+export const SITE_HOSTS: string[] = Array.from(new Set(
+  SITES.flatMap(site => site.matches.map(pattern => (/^[^:]+:\/\/([^/*]+)\//.exec(pattern) || [])[1])).filter(Boolean),
+));
+
+/** What the app says a page is when it has no address of its own. */
+export const NO_ADDRESS = 'A page with no address';
+
+/**
  * The host of an address that is off this app's sites, or null when the
  * address is on one of them (or on a page under one, such as a help or
- * login page on its own subdomain) or isn't a web address at all. The app
- * says where you are when a link has led the WebView somewhere else.
+ * login page on its own subdomain) or isn't a page at all. The app says
+ * where you are when a link has led the WebView somewhere else.
+ *
+ * A page can also be made by another page, with no address of its own: a
+ * blob: address names the page that made it, a data: address names nothing.
+ * Those count as off the site too, unless one of the sites made it;
+ * otherwise a page you were led to could swap itself for one and lose the
+ * bar that says where you are.
  */
 export function offSiteHost(url: string): string | null {
-  const match = /^https?:\/\/(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(?:[/?#]|$)/i.exec(url || '');
+  const text = url || '';
+  if (/^data:/i.test(text)) return NO_ADDRESS;
+  const blob = /^blob:(.*)$/i.exec(text);
+  if (blob) return isSiteUrl(blob[1]) ? null : (offSiteHost(blob[1].replace(/^blob:/i, '')) || NO_ADDRESS);
+  const match = /^https?:\/\/(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(?:[/?#]|$)/i.exec(text);
   if (!match) return null;
   const host = match[1].toLowerCase();
   const labels = host.split('.');
@@ -117,4 +139,25 @@ export function offSiteHost(url: string): string | null {
     if (siteForHost(labels.slice(i).join('.')) !== null) return null;
   }
   return host;
+}
+
+// Anything else (instagram://, twitter://, intent://) would open the site's
+// own app, with every distraction this one removes.
+const ALLOWED_SCHEMES = /^(https?|about|data|blob):/i;
+
+/**
+ * Whether the WebView may load an address, given the page it is on now.
+ * Off the sites, a page may not load a data: or blob: address at all: the
+ * sites themselves use them for pictures and frames, a page you were led to
+ * has no need to in this app, and could use one to pass for something else.
+ */
+export function mayLoad(url: string, from: string): boolean {
+  if (!ALLOWED_SCHEMES.test(url || '')) return false;
+  if (/^(data|blob):/i.test(url) && offSiteHost(from) !== null) return false;
+  return true;
+}
+
+/** True for an address the phone's browser can open. */
+export function isWebAddress(url: string): boolean {
+  return /^https?:\/\//i.test(url || '');
 }

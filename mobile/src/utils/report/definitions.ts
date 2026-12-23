@@ -112,9 +112,15 @@ export function compareDefinitionVersions(a: string, b: string): number {
   return (parseInt(na, 10) || 0) - (parseInt(nb, 10) || 0);
 }
 
-/** A new definition may add private pages, never drop one the build ships. */
+/**
+ * A new definition may add private pages, never drop one the build ships.
+ * Nor may it name a host the build doesn't: the hosts decide which pages
+ * get a collector at all.
+ */
 export function privacyFloorOk(candidate: SiteDefinitionLike, bundled: SiteDefinitionLike | undefined): boolean {
   if (!bundled) return true;
+  const known = new Set(bundled.hosts.map(h => h.toLowerCase()));
+  if (!candidate.hosts.length || !candidate.hosts.every(h => known.has(h.toLowerCase()))) return false;
   const have = new Set((candidate.private_surfaces || []).map(canonicalJson));
   return (bundled.private_surfaces || []).every(c => have.has(canonicalJson(c)));
 }
@@ -197,7 +203,7 @@ export async function verifyDefinitionUpdate(o: VerifyOptions): Promise<VerifyRe
       continue;
     }
     if (!privacyFloorOk(parsed, o.bundled[entry.id])) {
-      result.rejected.push({ id: entry.id, reason: 'removes a private page the build protects' });
+      result.rejected.push({ id: entry.id, reason: 'removes a private page the build protects, or names another site' });
       continue;
     }
     result.accepted.push({ def: parsed, raw });
