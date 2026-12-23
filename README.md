@@ -123,6 +123,14 @@ To be told about new versions, add this repository's URL to
 [Obtainium](https://obtainium.imranr.dev), which watches the releases and
 installs each new APK over the old one.
 
+Every release is signed with the same key. To check a download, run
+`apksigner verify --print-certs quiet-feed-<version>.apk` (it comes with the
+Android SDK's build tools); the certificate's SHA-256 digest should be:
+
+```
+fda8a432585156b9d702501ddd7950f6cf719c469ced995a440758afe08b9153
+```
+
 Log in with a username and password inside the app. "Sign in with Google" and
 "Sign in with Apple" don't work inside an embedded web view.
 

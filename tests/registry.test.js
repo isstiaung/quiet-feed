@@ -70,6 +70,10 @@ check('a made-up kind is refused', kindThrew, '');
 // The extension runs on exactly the pages the sites ask for.
 const manifest = JSON.parse(fs.readFileSync(path.join(bundle.ROOT, 'chrome-extension/manifest.json'), 'utf8'));
 check('manifest matches come from the sites', manifest.content_scripts[0].matches.join(',') === shared.SITES.flatMap(s => s.matches).join(','), manifest.content_scripts[0].matches.join(','));
+// The README tells people which certificate signs the app, and the release
+// workflow refuses a build signed with another. The two must name the same one.
+const statedCerts = ['README.md', '.github/workflows/release.yml'].map(f => (fs.readFileSync(path.join(bundle.ROOT, f), 'utf8').match(/\b[0-9a-f]{64}\b/g) || []).join());
+check('the README and the release workflow name the same signing certificate', /^[0-9a-f]{64}$/.test(statedCerts[0]) && statedCerts[0] === statedCerts[1], statedCerts.join(' vs '));
 check('each site has a mock page and a README', ids.every(id => fs.existsSync(path.join(bundle.ROOT, 'sites', id, 'fixtures/mock.html')) && fs.existsSync(path.join(bundle.ROOT, 'sites', id, 'README.md'))), '');
 
 report.finish('registry');
