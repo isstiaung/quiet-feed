@@ -51,19 +51,21 @@
           <div><a href="/p/abc/comments/"><span id="comments">View all 245 comments</span></a></div>
           <div role="button" id="save-normal" onclick="var i = this.firstElementChild, on = i.getAttribute('aria-label') === 'Remove'; if (on) window.__unsaves = (window.__unsaves || 0) + 1; else window.__saves = (window.__saves || 0) + 1; i.setAttribute('aria-label', on ? 'Save' : 'Remove')"><svg aria-label="Save" width="24" height="24"></svg></div>
         </article></div>
-        <div><article id="post-sponsored"><header><span>brand</span><span>Sponsored</span></header></article></div>
+        <div><article id="post-sponsored"><header><span>brand</span><span>Sponsored</span></header><div role="button"><svg aria-label="Like" width="24" height="24"></svg></div></article></div>
         <div><article id="post-caption-sponsored"><p>This trip was not sponsored by anyone</p><div role="button" id="save-caption" onclick="window.__unsaves = (window.__unsaves || 0) + 1"><svg aria-label="Remove" width="24" height="24"></svg></div></article></div>
         <div><article id="post-spanish-ad"><header><span>marca</span><span>Publicidad</span></header></article></div>
-        <div><article id="post-suggested"><header><span>stranger</span><span>Suggested for you</span></header></article></div>
+        <div><article id="post-suggested"><header><span>stranger</span><span>Suggested for you</span></header><div role="button"><svg aria-label="Like" width="24" height="24"></svg></div></article></div>
         <div><article id="post-after-suggested"><p>Friend post after a suggestion</p></article></div>
-        <div><article id="post-short-ad"><header><span>brand</span><span>Ad</span></header><a href="https://shop.example/">Shop now</a></article></div>
+        <div><article id="post-short-ad"><header><span>brand</span><span>Ad</span></header><a href="https://shop.example/">Shop now</a><div role="button"><svg aria-label="Like" width="24" height="24"></svg></div><p>Buy it <a href="/explore/tags/p/">#p</a></p></article></div>
         <div><article id="post-reel"><a href="/reel/xyz/">reel</a></article></div>
-        <div><article id="post-comment-ad"><header><span>friend</span></header><a href="/p/cmt/"><time>2h</time></a><p><span>someone</span> <span>Ad</span></p></article></div>
+        <div><article id="post-comment-ad"><header><span>friend</span></header><a href="/p/cmt/"><time>2h</time></a><div role="button"><svg aria-label="Like" width="24" height="24"></svg></div>
+          <!-- Comments that are exactly the words of a label. -->
+          <p><span>someone</span> <span>Ad</span></p><p><span>someone</span> <span>Sponsored</span></p><p><span>someone</span> <span>Suggested for you</span></p></article></div>
         <div id="carousel"><span>Suggestions for you</span>
           <div><span>bob</span><div role="button">Follow</div></div>
           <div><span>carol</span><div role="button">Follow</div></div>
         </div>
-        <div><article id="post-before-cutoff"><p>Older friend post</p></article></div>
+        <div><article id="post-before-cutoff"><p>Older friend post <a href="/explore/tags/reel/" id="tag-reel">#reel</a></p></article></div>
         <div id="cutoff-heading"><span>Suggested posts</span></div>
         <div><article id="post-after-cutoff-1"><p>suggested 1</p></article></div>
         <div><article id="post-after-cutoff-2"><p>suggested 2</p></article></div>
@@ -91,7 +93,9 @@
         <a href="/direct/t/2/"><img alt=""><span>bob</span></a>
       </div>
       <div role="button" id="dm-reel-btn">shared reel</div>
-      <a href="/reel/dm2/" id="dm-reel-link">reel link in chat</a>`,
+      <a href="/reel/dm2/" id="dm-reel-link">reel link in chat</a>
+      <!-- Messages that are exactly the words of a heading. -->
+      <div id="dm-chat"><div id="dm-says-suggested"><span>Suggested for you</span></div><div id="dm-says-posts"><span>Suggested posts</span></div><div id="dm-after"><span>see you at six</span></div></div>`,
     search: `<input id="search-input" placeholder="Search">`,
     blocked: `<video id="blocked-video"></video><p id="blocked-content">BLOCKED CONTENT</p>`,
     other: `<p id="other-page">post page</p>`,

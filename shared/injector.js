@@ -48,7 +48,8 @@
   const MODE_ATTR = 'data-ind-feed-mode';
   const ACTION_ATTR = 'data-ind-action';
   const TONE_ATTR = 'data-ind-tone';
-  // The address of a saved post, for Rot Report to keep as its link.
+  // On a box around the paged feed whose clipping was changed (see the
+  // paged feed's CSS for what its value says).
   const UNCLIP_ATTR = 'data-ind-unclip';
   const FEED_TOP_VAR = '--ind-feed-top';
   // Kept under each paged item's content: the buttons' height, the room
@@ -156,6 +157,13 @@
     if (!raw) return fallback;
     const parsed = safe(() => JSON.parse(raw));
     return parsed === undefined ? fallback : parsed;
+  }
+
+  // A list of times kept in the site's storage. The site can write anything
+  // there, so whatever isn't a list of numbers counts as an empty one.
+  function readTimes(area, key) {
+    const list = readJson(area, key, []);
+    return Array.isArray(list) ? list.filter(t => typeof t === 'number' && isFinite(t)) : [];
   }
 
   function mediaMatches(query) {
@@ -658,9 +666,17 @@
     }), 100);
   }
 
+  // True for a press or key that came from a person (or their screen
+  // reader), false for one a script on the page made up. The engine's own
+  // buttons and keys answer only to the first kind: otherwise the page could
+  // press Save or "5 more minutes" for you.
+  function byHand(e) {
+    return !!e && e.isTrusted === true;
+  }
+
   // Your own touch, wheel or key ends it: the page is yours to move.
   function onUserMove(e) {
-    if (!e || !e.isTrusted) return;
+    if (!byHand(e)) return;
     stopReturning('kept');
     stopResting();
   }
@@ -886,7 +902,7 @@
     el.type = 'button';
     el.setAttribute(UI_ATTR, name);
     el.setAttribute('aria-label', describe);
-    el.addEventListener('click', e => { e.stopPropagation(); onPress(); });
+    el.addEventListener('click', e => { e.stopPropagation(); if (byHand(e)) onPress(); });
     return el;
   }
 
@@ -1639,6 +1655,7 @@
         button.setAttribute(UI_ATTR, 'toast-action');
         button.addEventListener('click', e => {
           e.stopPropagation();
+          if (!byHand(e)) return;
           toastGone = null;
           clearTimeout(toastTimer);
           hideToast();
@@ -1718,7 +1735,7 @@
 
   function recordBounce() {
     const now = Date.now();
-    const times = readJson('sessionStorage', KEYS.bounces, []).filter(t => now - t < 5000);
+    const times = readTimes('sessionStorage', KEYS.bounces).filter(t => now - t < 5000);
     times.push(now);
     storageSet('sessionStorage', KEYS.bounces, JSON.stringify(times));
     return times.length;
@@ -1798,7 +1815,7 @@
     // starts the count over.
     const userDriven = lastGesture && now - lastGesture < 5000;
     const times = userDriven ? [] :
-      readJson('sessionStorage', KEYS.redirectLog + name, []).filter(t => now - t < 30000);
+      readTimes('sessionStorage', KEYS.redirectLog + name).filter(t => now - t < 30000);
     if (times.length >= 3) {
       storageSet('sessionStorage', KEYS.redirectOff + name, '1');
       return false;
@@ -1932,6 +1949,9 @@
   }
 
   function onKeydown(e) {
+    // A key the page made up is nobody being there: it must not skip a post,
+    // unlock autoplay or start the redirect loop count over.
+    if (!byHand(e)) return;
     onUserMove(e);
     if (safe(() => pagedKey(e))) return;
     lastGesture = Date.now();
@@ -1972,9 +1992,20 @@
     // over once, then removed. It is never read from there again.
     const old = readJson('localStorage', KEYS.usage, null);
     storageRemove('localStorage', KEYS.usage);
-    if (old && old.date === today() && typeof old.seconds === 'number' && !safe(() => usageStore.read())) {
-      safe(() => usageStore.write(JSON.stringify({ date: old.date, seconds: old.seconds, extraMinutes: old.extraMinutes || 0 })));
+    // The site could have written that count itself, so only the time is
+    // taken, never more than a day of it, and no extra minutes.
+    if (old && old.date === today() && !safe(() => usageStore.read())) {
+      const kept = cleanUsage(old);
+      safe(() => usageStore.write(JSON.stringify({ date: kept.date, seconds: kept.seconds, extraMinutes: 0 })));
     }
+  }
+
+  // Today's count as stored, with anything that isn't a sane number put
+  // right: a count can't be negative, or longer than a day.
+  const DAY_SECONDS = 24 * 60 * 60;
+  function cleanUsage(usage) {
+    const within = (n, most) => (typeof n === 'number' && n > 0 ? Math.min(n, most) : 0);
+    return { date: usage.date, seconds: within(usage.seconds, DAY_SECONDS), extraMinutes: Math.floor(within(usage.extraMinutes, DAY_SECONDS / 60)) };
   }
 
   function readUsage() {
@@ -1982,7 +2013,7 @@
     if (usageStore) usage = safe(() => JSON.parse(usageStore.read() || 'null')) || null;
     else usage = readJson('localStorage', KEYS.usage, null);
     if (!usage || usage.date !== today() || typeof usage.seconds !== 'number') return { date: today(), seconds: 0, extraMinutes: 0 };
-    return usage;
+    return cleanUsage(usage);
   }
 
   function writeUsage(usage) {
@@ -2067,7 +2098,7 @@
     button.addEventListener('click', e => {
       e.preventDefault();
       e.stopPropagation();
-      onPress();
+      if (byHand(e)) onPress();
     });
     return button;
   }

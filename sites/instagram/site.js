@@ -24,6 +24,13 @@
   // Everywhere but messages.
   const NOT_MESSAGES = /^\/(?!direct(\/|$))/;
 
+  // A link to a post or a reel. A hashtag or a place can be called "reel" or
+  // "p", and its address (/explore/tags/reel/) has the same piece in it;
+  // anyone can put one in a caption, so those don't count.
+  const NOT_A_TAG = ':not([href*="/explore/"])';
+  const REEL_LINK = 'a[href*="/reel/"]' + NOT_A_TAG;
+  const POST_LINK = 'a[href*="/p/"]' + NOT_A_TAG;
+
   // Nav items that carry red dots or unread counts.
   const BADGE_HOSTS = [
     'a[href="/direct/inbox/"]',
@@ -77,7 +84,7 @@
         selectors: [
           // The post in a feed, or the tile in a profile grid. Reels shared in
           // DMs stay visible so the chat makes sense; opening one is blocked.
-          { selector: 'a[href*="/reel/"]', action: 'hideReel', context: 'notDirect' },
+          { selector: REEL_LINK, action: 'hideReel', context: 'notDirect' },
         ],
       },
       block: [
@@ -93,7 +100,9 @@
       defaultEnabled: true,
       js: {
         textMatchers: [
-          { text: SPONSORED, exact: true, context: 'article', action: 'hideClosestArticle' },
+          // Someone can comment the one word "Sponsored", so the label counts
+          // only where Instagram puts it (see hideLabelledPost in hooks.js).
+          { text: SPONSORED, exact: true, context: 'article', action: 'hideLabelledPost' },
           // The phone layout labels an ad with just "Ad".
           { text: 'Ad', exact: true, context: 'article', action: 'hideAdPost' },
         ],
@@ -126,9 +135,11 @@
       js: {
         textMatchers: [
           // A suggested post mixed in with posts from people you follow.
-          { text: 'Suggested for you', exact: true, context: 'article', action: 'hideClosestArticle' },
+          { text: 'Suggested for you', exact: true, context: 'article', action: 'hideLabelledPost' },
           // The endless "Suggested posts" section after you are caught up.
-          { text: ['Suggested posts', 'Suggested Posts'], exact: true, context: 'notArticle', action: 'cutoffFeed' },
+          // On the home feed only: elsewhere (a message, a comment on a
+          // post's page) the same two words are somebody's own.
+          { text: ['Suggested posts', 'Suggested Posts'], exact: true, context: 'notArticle', action: 'cutoffFeed', path: /^\/$/ },
         ],
       },
     },
@@ -228,6 +239,8 @@
             exact: true,
             context: 'notArticle',
             action: 'hideSuggestionBlock',
+            // Never in messages: a friend can send those very words.
+            path: NOT_MESSAGES,
           },
         ],
       },
@@ -302,7 +315,7 @@
         saved: 'svg[aria-label="Remove"]',
         // The post's own page: the link around its time, or failing that
         // any link into the post (likes, comments), trimmed to the post.
-        link: ['a[href*="/p/"]:has(time)', 'a[href*="/reel/"]:has(time)', 'a[href*="/p/"]', 'a[href*="/reel/"]'],
+        link: [POST_LINK + ':has(time)', REEL_LINK + ':has(time)', POST_LINK, REEL_LINK],
         linkPath: /^\/(?:[^/]+\/)?(?:p|reel)\/[^/]+\/?/,
         linkId: /\/(?:p|reel)\/([^/]+)/,
       },

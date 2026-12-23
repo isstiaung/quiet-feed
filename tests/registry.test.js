@@ -19,7 +19,7 @@ const order = shared.FILTERS.map(f => f.site);
 check('filters stay grouped by site, in site order', order.join(',') === order.slice().sort((a, b) => ids.indexOf(a) - ids.indexOf(b)).join(','), order.join(','));
 check('a site file does not repeat its own id on filters', ids.every(id => !/^\s+site: '/m.test(fs.readFileSync(path.join(bundle.ROOT, 'sites', id, 'site.js'), 'utf8'))), '');
 check('X adds its hideCell action from hooks.js', typeof shared.SITES.find(s => s.id === 'x').actions.hideCell === 'function', '');
-check('Instagram adds its three actions from hooks.js', Object.keys(shared.SITES.find(s => s.id === 'instagram').actions).sort().join(',') === 'hideAdPost,hideNotesRow,hideSuggestionBlock', '');
+check('Instagram adds its four actions from hooks.js', Object.keys(shared.SITES.find(s => s.id === 'instagram').actions).sort().join(',') === 'hideAdPost,hideLabelledPost,hideNotesRow,hideSuggestionBlock', '');
 check('the registry names no site', !/instagram|twitter|x\.com/i.test(fs.readFileSync(path.join(bundle.ROOT, 'shared/registry.js'), 'utf8')), '');
 check('the engine has no X-only action left', !/cellInnerDiv/.test(bundle.injectorSource()), '');
 const engineCode = bundle.injectorSource().split('\n').filter(line => !/^\s*(\/\/|\*|\/\*)/.test(line)).join('\n');

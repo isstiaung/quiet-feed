@@ -49,8 +49,27 @@
     return kids.every(k => Math.abs(k.getBoundingClientRect().top - first.top) < 4);
   }
 
+  // The row of buttons under a post's picture. Instagram's own labels
+  // ("Sponsored", "Suggested for you") sit above it, by the author's name;
+  // what people wrote, the caption and the comments, sits below it. So a
+  // label found below that row is somebody's words, and the post stays.
+  // Where no such row is found (another language, a changed page), a label
+  // counts wherever it is, as it always did. Not yet confirmed on the live
+  // site.
+  const BUTTON_ROW = 'svg[aria-label="Like"], svg[aria-label="Unlike"], svg[aria-label="Comment"]';
+  function isWritten(el, post) {
+    const row = post.querySelector(BUTTON_ROW);
+    // 4 = Node.DOCUMENT_POSITION_FOLLOWING
+    return !!row && !!(row.compareDocumentPosition(el) & 4);
+  }
+
   root.__QUIET_FEED.defineHooks('instagram', {
     actions: {
+      // A post that Instagram itself labelled.
+      hideLabelledPost(el, rule, api) {
+        const post = el.closest('article');
+        if (post && !isWritten(el, post)) api.hide(post);
+      },
       hideSuggestionBlock(el, rule, api) {
         api.hide(suggestionBlock(el, api));
       },
@@ -63,7 +82,8 @@
       // advertiser, never to /p/ or /reel/ (seen in the app, December 2026).
       hideAdPost(el, rule, api) {
         const post = el.closest('article');
-        if (post && !post.querySelector('a[href*="/p/"], a[href*="/reel/"]')) api.hide(post);
+        const own = 'a[href*="/p/"]:not([href*="/explore/"]), a[href*="/reel/"]:not([href*="/explore/"])';
+        if (post && !isWritten(el, post) && !post.querySelector(own)) api.hide(post);
       },
     },
   });

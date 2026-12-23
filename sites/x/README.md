@@ -10,7 +10,7 @@ daily limit.
   `trend`, `sidebarColumn`), the tab list's labels and, for the list layout
   (seen on x.com, December 2026), ids and `aria-label`s.
 - **Hooks:** `hideCell` hides a timeline cell, or the post itself outside a
-  timeline. `hideAdCell` does so for the label "Ad" or "Promoted", unless the
+  timeline. `hideLabelCell` does so for the label "Ad" or "Promoted", unless the
   word is in what the person wrote (`tweetText`, an id ending in `-text`, or
   an element with a `lang`). That the label itself is never in one of those
   is a guess: if ads come back, look there first.
