@@ -2,7 +2,7 @@
 /**
  * Copies Rot Report's collector into mobile/vendor/rot-report/.
  *
- *   node scripts/update-rot-report.js <path to the info-diet repo>
+ *   node scripts/update-rot-report.js <path to the Rot Report repo>
  *
  * Build the collector there first (RELEASE=1 npm run build -w @info-diet/core).
  * Then run `npm run sync` here, which turns the copies into
@@ -22,7 +22,7 @@ const { execFileSync } = require('child_process');
 
 const from = process.argv[2];
 if (!from) {
-  console.error('usage: node scripts/update-rot-report.js <path to the info-diet repo>');
+  console.error('usage: node scripts/update-rot-report.js <path to the Rot Report repo>');
   process.exit(1);
 }
 const to = path.resolve(__dirname, '../mobile/vendor/rot-report');
