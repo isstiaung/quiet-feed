@@ -30,6 +30,9 @@ jobs:
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && !github.event.repository.private && 'release' || '' }}
     env:
       IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      # The release key's certificate (public; the README states it too). A
+      # build signed with any other key can't update the app people have.
+      RELEASE_CERT_SHA256: fda8a432585156b9d702501ddd7950f6cf719c469ced995a440758afe08b9153
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -132,7 +135,12 @@ jobs:
               --ks-pass env:KEYSTORE_PASSWORD --out "$OUT" "$BUILT"
             rm -f "$RUNNER_TEMP/release.keystore" "$OUT.idsig"
           fi
-          "$TOOLS/apksigner" verify --print-certs "$OUT" | grep 'SHA-256'
+          CERT=$("$TOOLS/apksigner" verify --print-certs "$OUT" | grep -m1 'SHA-256 digest' | sed 's/.*digest: //')
+          echo "Signing certificate SHA-256: $CERT"
+          if [ -n "$KEYSTORE_BASE64" ] && [ "$CERT" != "$RELEASE_CERT_SHA256" ]; then
+            echo "::error::Signed with a different key from the one the README states ($RELEASE_CERT_SHA256)."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
