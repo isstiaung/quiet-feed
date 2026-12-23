@@ -135,7 +135,7 @@ jobs:
               --ks-pass env:KEYSTORE_PASSWORD --out "$OUT" "$BUILT"
             rm -f "$RUNNER_TEMP/release.keystore" "$OUT.idsig"
           fi
-          CERT=$("$TOOLS/apksigner" verify --print-certs "$OUT" | grep -m1 'SHA-256 digest' | sed 's/.*digest: //')
+          CERT=$("$TOOLS/apksigner" verify --print-certs "$OUT" | awk '/SHA-256 digest/ && !seen++ { print $NF }')
           echo "Signing certificate SHA-256: $CERT"
           if [ -n "$KEYSTORE_BASE64" ] && [ "$CERT" != "$RELEASE_CERT_SHA256" ]; then
             echo "::error::Signed with a different key from the one the README states ($RELEASE_CERT_SHA256)."
