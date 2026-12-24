@@ -18,6 +18,10 @@ if (!fs.existsSync(tsc)) {
 
 fs.rmSync(out, { recursive: true, force: true });
 execFileSync(tsc, [
+  // The files are named here, so the app's own tsconfig is not the one to use.
+  '--ignoreConfig',
+  // For `require`, which TypeScript no longer picks up from installed types unasked.
+  '--types', 'node',
   '--outDir', out,
   '--module', 'commonjs',
   '--target', 'es2019',

@@ -47,10 +47,12 @@ const records: KeyValueStore = {
     const next = nextRecordsFile();
     if (next.exists) next.delete();
     next.create();
-    next.write(value);
+    // Writing and moving finish later (they return promises), so each is
+    // waited for: the old file must not go before the new one is whole.
+    await next.write(value);
     const file = recordsFile();
     if (file.exists) file.delete();
-    next.move(file);
+    await next.move(file);
   },
   async remove() {
     for (const file of [recordsFile(), nextRecordsFile()]) if (file.exists) file.delete();

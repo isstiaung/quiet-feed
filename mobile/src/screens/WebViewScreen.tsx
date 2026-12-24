@@ -184,7 +184,8 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
   // Where the WebView is when a link has led it off the site: that page's
   // host and address. Null on the site itself.
   const [away, setAway] = useState<{ host: string; url: string } | null>(null);
-  const webViewRef = useRef<WebView>(null);
+  // The library's own default for this type parameter leaves no props at all.
+  const webViewRef = useRef<WebView<{}>>(null);
   const canGoBack = useRef(false);
   // The address the WebView is at, for judging what it asks to load next.
   const pageUrl = useRef('');
@@ -356,7 +357,7 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
           </TouchableOpacity>
         </View>
       ) : null}
-      <WebView
+      <WebView<{}>
         key={viewKey}
         ref={webViewRef}
         source={source}
@@ -468,7 +469,7 @@ const makeStyles = (t: Theme) => StyleSheet.create({
     flex: 1,
   },
   page: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   hidden: {
     display: 'none',
@@ -478,7 +479,7 @@ const makeStyles = (t: Theme) => StyleSheet.create({
     backgroundColor: t.surface,
   },
   loading: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: t.surface,
@@ -519,7 +520,7 @@ const makeStyles = (t: Theme) => StyleSheet.create({
     color: t.accentText,
   },
   failed: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 32,
