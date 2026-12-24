@@ -40,7 +40,6 @@
   },
   "private": true,
   "overrides": {
-    "tar": "^8.2.0",
     "image-size": "^2.0.3",
     "postcss": "^8.5.23",
     "glob@^13": "^15.0.10",
