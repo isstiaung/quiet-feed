@@ -136,7 +136,7 @@ Log in with a username and password inside the app. "Sign in with Google" and
 
 ### Building the app yourself (Android and iOS)
 
-The app is built with Expo and React Native. You need Node 20 or newer, and
+The app is built with Expo and React Native. You need Node 22 or newer, and
 the Android SDK with JDK 17 or Xcode.
 
 ```
