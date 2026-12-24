@@ -70,6 +70,13 @@ check('a made-up kind is refused', kindThrew, '');
 // The extension runs on exactly the pages the sites ask for.
 const manifest = JSON.parse(fs.readFileSync(path.join(bundle.ROOT, 'chrome-extension/manifest.json'), 'utf8'));
 check('manifest matches come from the sites', manifest.content_scripts[0].matches.join(',') === shared.SITES.flatMap(s => s.matches).join(','), manifest.content_scripts[0].matches.join(','));
+// The phone's storage for unsent records can't run here. Its write and its
+// move return promises: dropped, the old file could be deleted before the new
+// one is whole.
+const storeCode = fs.readFileSync(path.join(bundle.ROOT, 'mobile/src/report.ts'), 'utf8');
+const dropped = storeCode.split('\n').filter(line => /\.(write|move|copy)\(/.test(line) && !/\bawait\b|\breturn\b/.test(line));
+check('the records file is written and moved before the old one goes', /await next\.write\(/.test(storeCode) && /await next\.move\(/.test(storeCode) && dropped.length === 0, dropped.join(' | '));
+
 // The README tells people which certificate signs the app, and the release
 // workflow refuses a build signed with another. The two must name the same one.
 const statedCerts = ['README.md', '.github/workflows/release.yml'].map(f => (fs.readFileSync(path.join(bundle.ROOT, f), 'utf8').match(/\b[0-9a-f]{64}\b/g) || []).join());
