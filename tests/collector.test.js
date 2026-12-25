@@ -157,6 +157,13 @@ async function suiteX(browser, tag) {
   await page.waitForTimeout(700);
   const account = (await records(page)).filter(r => /flow|account/.test(r.url || ''));
   check(S, 'nothing is reported from X\'s account pages', account.length === 0, JSON.stringify(account));
+  // Settings pages (private since the X rules of 2026.12.25, collector 0.1.13).
+  await page.evaluate(() => { history.pushState({}, '', '/settings/account'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(700);
+  await page.evaluate(() => { history.pushState({}, '', '/settings'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await page.waitForTimeout(700);
+  const settingsPages = (await records(page)).filter(r => /\/settings/.test(r.url || ''));
+  check(S, 'nothing is reported from settings pages', settingsPages.length === 0, JSON.stringify(settingsPages));
   // A script in the page hands the collector rules with no private pages
   // (they come unsigned: only the app checks signatures). Collector 0.1.12
   // refuses them and records nothing on the site until usable rules come.
