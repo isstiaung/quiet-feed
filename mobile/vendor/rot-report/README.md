@@ -1,6 +1,7 @@
 # Copied from Rot Report
 
-These files come from the Rot Report project. Don't edit them here. To update
+These files come from the [Rot Report](https://github.com/isstiaung/rot-report)
+project. Don't edit them here. To update
 them:
 
 ```
