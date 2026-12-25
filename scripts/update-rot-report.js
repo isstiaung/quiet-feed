@@ -4,7 +4,7 @@
  *
  *   node scripts/update-rot-report.js <path to the Rot Report repo>
  *
- * Build the collector there first (RELEASE=1 npm run build -w @info-diet/core).
+ * Build the collector there first (RELEASE=1 npm run build -w @rot-report/core).
  * Then run `npm run sync` here, which turns the copies into
  * mobile/src/generated/rotReport.ts.
  *
