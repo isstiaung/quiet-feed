@@ -1,10 +1,10 @@
 # Copied from Rot Report
 
-These files come from the Rot Report project (codename info-diet). Don't edit
-them here. To update them:
+These files come from the Rot Report project. Don't edit them here. To update
+them:
 
 ```
-node scripts/update-rot-report.js <path to the info-diet repo>
+node scripts/update-rot-report.js <path to the Rot Report repo>
 npm run sync
 ```
 
