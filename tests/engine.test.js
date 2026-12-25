@@ -12,6 +12,7 @@ const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSaf
 const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript, buildStateScript } = require('./.compiled/utils/filterBridge.js');
 const view = require('./.compiled/utils/settingsView.js');
 const mobile = require('./.compiled/utils/filters.js');
+const { readLink } = require('./.compiled/utils/incomingLink.js');
 const theme = require('./.compiled/utils/theme.js');
 
 // The daily limit is off to start; these suites switch it on to test it.
@@ -255,6 +256,36 @@ function unitChecks() {
   const silent = view.statusCard('x', true, null);
   check(S, 'a site that isn\'t loaded, or hasn\'t answered, shows no count', unopened.tone === 'idle' && unopened.number === null && /Open X/.test(unopened.sub) && silent.number === null && silent.sub !== unopened.sub
     && view.statusCard('x', true, read).number === null, JSON.stringify([unopened, silent]));
+
+  // Links handed to the app from outside: tapped in another app, or shared.
+  const link = text => { const found = readLink(text); return found ? found.siteId + ' ' + found.url + ' ' + found.path : null; };
+  check(S, 'a tapped Instagram link opens on Instagram, without the part that says who shared it',
+    link('https://www.instagram.com/reel/AbC_1-x/?igsh=MWx5&img_index=2') === 'instagram https://www.instagram.com/reel/AbC_1-x/?img_index=2 /reel/AbC_1-x/' &&
+    link('https://instagram.com/p/XYZ/?utm_source=ig_web_copy_link&igshid=abc') === 'instagram https://www.instagram.com/p/XYZ/ /p/XYZ/', link('https://www.instagram.com/reel/AbC_1-x/?igsh=MWx5&img_index=2'));
+  check(S, 'an X link opens on X, whichever of its names it uses',
+    link('https://twitter.com/someone/status/123?s=20&t=AbCd') === 'x https://x.com/someone/status/123 /someone/status/123' &&
+    link('https://mobile.twitter.com/someone') === 'x https://x.com/someone /someone' &&
+    link('https://x.com/search?q=cats&f=live&s=20') === 'x https://x.com/search?q=cats&f=live /search' &&
+    link('HTTPS://X.COM/someone#top') === 'x https://x.com/someone /someone', link('https://twitter.com/someone/status/123?s=20&t=AbCd'));
+  check(S, 'shared words with a link in them give the link, without the full stop after it',
+    link('Look at this https://x.com/a/status/9. It is good') === 'x https://x.com/a/status/9 /a/status/9' &&
+    link('(see https://www.instagram.com/p/XYZ/)') === 'instagram https://www.instagram.com/p/XYZ/ /p/XYZ/' &&
+    link('first https://example.com/a then https://x.com/b') === 'x https://x.com/b /b', link('Look at this https://x.com/a/status/9. It is good'));
+  const refused = [
+    'http://x.com/a', 'x.com/a', 'javascript:alert(1)', 'intent://x.com/a#Intent;scheme=https;end', 'twitter://user?screen_name=a',
+    'me.quietfeed://expo-sharing', 'https://x.com.evil.example/a', 'https://evil.example/?u=https://x.com/a', 'https://evilx.com/a',
+    'https://someone@x.com/a', 'https://x.com:8443/a', 'https://x.com\\@evil.example/a', 'https://x.com/a\\b',
+    'https://help.instagram.com/123', 'https://about.x.com/', 'https://x.com/\u00e9', 'https://x.com/a\u0000b',
+    'https://x.com/' + 'a'.repeat(2100), 'x'.repeat(4001) + ' https://x.com/a', '', null, undefined, 7, { url: 'https://x.com/a' },
+  ].filter(text => readLink(text) !== null);
+  check(S, 'anything that is not a plain https link to one of the sites is refused', refused.length === 0, JSON.stringify(refused));
+  const many = readLink(Array.from({ length: 9 }, (_, i) => 'https://example.com/' + i).join(' ') + ' https://x.com/late');
+  check(S, 'only the first few addresses in shared text are looked at', many === null, JSON.stringify(many));
+  const passScript = buildInjectScript(mobile.getDefaults(), mobile.getSettingDefaults(), '/reel/a"b/');
+  check(S, 'the page script tells the engine about a link before it starts, and says nothing without one',
+    passScript.indexOf('api.setPass("/reel/a\\"b/")') !== -1 && passScript.indexOf('api.setPass(') < passScript.indexOf('api.initFilters(') &&
+    buildInjectScript(mobile.getDefaults(), mobile.getSettingDefaults()).indexOf('api.setPass(') === -1 &&
+    buildInjectScript(mobile.getDefaults(), mobile.getSettingDefaults(), null) === buildInjectScript(mobile.getDefaults(), mobile.getSettingDefaults()), '');
 
   // The app's light and dark colours: every text can be read on its background.
   check(S, 'the app follows the phone: dark when it says dark, light otherwise',

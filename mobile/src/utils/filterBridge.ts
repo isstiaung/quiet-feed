@@ -12,20 +12,33 @@ const ENGINE = 'window.__INSTA_INJECTOR';
  *
  * The WebView runs this twice, before and after the page loads. The engine
  * ignores the second start and only applies the latest settings.
+ *
+ * `pass` is the path of a page opened from a link someone sent (see
+ * incomingLink.ts). The engine is told before it starts, so that page is
+ * never judged without it.
  */
-export function buildInjectScript(enabledMap: EnabledMap, settings: SettingsMap): string {
+export function buildInjectScript(enabledMap: EnabledMap, settings: SettingsMap, pass?: string | null): string {
   return `
 if (${onSiteExpr(SITE_HOSTS)}) (function () {
   'use strict';
   try {
 ${ENGINE_SOURCE}
     var api = ${ENGINE};
-    var defs = window.__INSTA_FILTERS;
+    var defs = window.__INSTA_FILTERS;${pass ? `
+    if (api) api.setPass(${JSON.stringify(pass)});` : ''}
     if (api && defs) api.initFilters(defs, ${JSON.stringify(enabledMap)}, ${JSON.stringify(settings)});
   } catch (e) { /* never let injection throw into the page */ }
 })();
 true;
 `;
+}
+
+/**
+ * Tells a page that is already open which page was opened from a link
+ * (null: none). A page still loading is told by the inject script instead.
+ */
+export function buildPassScript(pass: string | null): string {
+  return onSiteOnly(SITE_HOSTS, `var api = ${ENGINE}; if (api) api.setPass(${JSON.stringify(pass)});`);
 }
 
 /** Shows the engine's toast inside the page. */

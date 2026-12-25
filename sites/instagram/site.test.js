@@ -9,7 +9,8 @@ const path = require('path');
 const { chromium, webkit } = require('playwright');
 const { IG, IG_URL, FIXTURE, engineSource, serveFixture, createReporter, gotoSafe, hidden, text, toast, browsersToTest } = require('../../tests/helpers');
 
-const { buildInjectScript, buildToastScript, buildUpdateScript, buildForegroundScript } = require('../../tests/.compiled/utils/filterBridge.js');
+const { buildInjectScript, buildPassScript, buildToastScript, buildUpdateScript, buildForegroundScript } = require('../../tests/.compiled/utils/filterBridge.js');
+const view = require('../../tests/.compiled/utils/settingsView.js');
 const mobile = require('../../tests/.compiled/utils/filters.js');
 
 // The daily limit is off to start; these suites switch it on to test it.
@@ -829,6 +830,102 @@ function bouncingHandler(fromUrl, toPath) {
   };
 }
 
+// A link someone sent, opened by the app: that one page is let through.
+async function suiteLink(browser, tag) {
+  const S = `${tag} link`;
+  const on = { ...mobile.getDefaults(), dailyLimit: true };
+  const opened = pass => newPage(browser, { width: 390, height: 844, initScripts: [buildInjectScript(on, mobile.getSettingDefaults(), pass)] });
+  const snap = page => page.evaluate(() => { const s = window.__INSTA_INJECTOR.inspect(); return { page: s.page, pass: s.pass, limit: s.limit.state, path: s.path }; });
+  const home = `${IG}/?variant=following`;
+
+  // Without a link, a reel's page is blocked, as ever.
+  let { context, page, errors } = await opened(null);
+  await gotoSafe(page, `${IG}/reel/lnk1/`);
+  check(S, 'a reel nobody sent is blocked', page.url() === home && (await snap(page)).pass === 'none', page.url());
+  await context.close();
+
+  ({ context, page, errors } = await opened('/reel/lnk1/'));
+  await gotoSafe(page, `${IG}/reel/lnk1/`);
+  let now = await snap(page);
+  check(S, 'the reel a link opened is shown', page.url() === `${IG}/reel/lnk1/` && now.page === 'allowed' && now.pass === 'here', JSON.stringify([page.url(), now]));
+  check(S, 'and nothing covers it', await page.evaluate(() => getComputedStyle(document.body).visibility === 'visible'), 'body hidden');
+  await expectHidden(S, page, '#blocked-content', false);
+  // The reel's own page links to itself; that is not a reel to hide.
+  await expectHidden(S, page, '#reel-article', false);
+  await page.evaluate(() => window.__app.go('/reels/lnk1/'));
+  await page.waitForTimeout(600);
+  now = await snap(page);
+  check(S, 'the same reel under its other address is still shown', page.url() === `${IG}/reels/lnk1/` && now.page === 'allowed' && now.pass === 'here', JSON.stringify([page.url(), now]));
+  await page.click('#reel-next');
+  await page.waitForTimeout(300);
+  check(S, 'a link to the next reel is refused', page.url() === `${IG}/reels/lnk1/` && (await toast(page)) === 'Quiet Feed: Reels are blocked', `${page.url()} ${await toast(page)}`);
+  // Swiping moves to the next reel without a link being pressed.
+  await page.evaluate(() => window.__app.go('/reels/next1/'));
+  try { await page.waitForURL(`${IG}/reels/lnk1/`, { timeout: 4000 }); } catch (e) {}
+  await page.waitForTimeout(700);
+  now = await snap(page);
+  check(S, 'moving on to the next reel comes back to the one you were sent', page.url() === `${IG}/reels/lnk1/` && now.page === 'allowed', JSON.stringify([page.url(), now]));
+  check(S, 'and says why', (await toast(page)) === 'Quiet Feed: Reels are blocked', await toast(page));
+  await page.evaluate(() => window.__app.go('/alice/'));
+  await page.waitForTimeout(600);
+  now = await snap(page);
+  check(S, 'away from it, the pass is elsewhere and reels are hidden as usual', now.pass === 'elsewhere' && (await hidden(page, '#grid-reel')) === true, JSON.stringify(now));
+  await gotoSafe(page, `${IG}/reels/`);
+  check(S, 'the Reels section stays blocked', page.url() === home, page.url());
+  // The app's own check of full page loads agrees with the engine.
+  const enabled = mobile.getDefaults();
+  check(S, 'the app lets the same reel load under either address',
+    mobile.blockedMessageFor(`${IG}/reels/lnk1/`, enabled, '/reel/lnk1/') === null && mobile.blockedMessageFor(`${IG}/reel/lnk1/`, enabled, '/reel/lnk1/') === null, '');
+  check(S, 'and still refuses another reel, the Reels section, and a reel with no link',
+    mobile.blockedMessageFor(`${IG}/reels/next1/`, enabled, '/reel/lnk1/') === 'Reels are blocked' &&
+    mobile.blockedMessageFor(`${IG}/reels/`, enabled, '/reel/lnk1/') === 'Reels are blocked' &&
+    mobile.blockedMessageFor(`${IG}/reel/lnk1/`, enabled, null) === 'Reels are blocked' &&
+    mobile.blockedMessageFor(`${IG}/reels/audio/123/`, enabled, '/reels/audio/123/') === 'Reels are blocked', '');
+  // Going home ends it: the page is judged again without the pass.
+  await gotoSafe(page, `${IG}/reel/lnk1/`);
+  await page.evaluate(buildPassScript(null));
+  try { await page.waitForURL(url => !/\/reel\/lnk1\//.test(String(url)), { timeout: 4000 }); } catch (e) {}
+  await page.waitForTimeout(700);
+  check(S, 'with the pass taken back, the reel is blocked again', !/\/reel\/lnk1\//.test(page.url()), page.url());
+  check(S, 'no page errors', errors.length === 0, errors.join(' | '));
+  await context.close();
+
+  // A link to a blocked section is not a post, and stays blocked.
+  ({ context, page, errors } = await opened('/explore/tags/cats/'));
+  await gotoSafe(page, `${IG}/explore/tags/cats/`);
+  check(S, 'a link to a hashtag page is still blocked', page.url() === home, page.url());
+  await context.close();
+  ({ context, page, errors } = await opened('/stories/alice/123/'));
+  await gotoSafe(page, `${IG}/stories/alice/123/`);
+  check(S, 'a link to a story is still blocked', page.url() === home, page.url());
+  await context.close();
+
+  // The daily limit, used up: the page a link opened still shows.
+  ({ context, page, errors } = await opened('/p/p1/'));
+  await gotoSafe(page, home);
+  await page.evaluate(date => {
+    localStorage.setItem('ind-usage-v1', JSON.stringify({ date, seconds: 31 * 60, extraMinutes: 0 }));
+  }, todayKey());
+  await gotoSafe(page, `${IG}/p/p1/`);
+  now = await snap(page);
+  check(S, 'past the limit, the post a link opened shows', !(await page.$('[data-ind-ui="limit"]')) && now.limit === 'passed' && now.pass === 'here', JSON.stringify(now));
+  await expectHidden(S, page, '#other-page', false);
+  await page.waitForTimeout(2300);
+  const counted = await page.evaluate(() => window.__INSTA_INJECTOR.inspect().limit.usedSeconds);
+  check(S, 'and its time still counts', counted > 31 * 60, `used=${counted}`);
+  await page.evaluate(() => window.__app.go('/alice/'));
+  await page.waitForTimeout(1300);
+  now = await snap(page);
+  check(S, 'going on from it meets the limit', !!(await page.$('[data-ind-ui="limit"]')) && now.limit === 'reached', JSON.stringify(now));
+  await page.evaluate(() => window.__app.go('/p/p1/'));
+  await page.waitForTimeout(1300);
+  check(S, 'and coming back to it lifts the stop screen', !(await page.$('[data-ind-ui="limit"]')) && (await page.evaluate(() => document.body.inert)) === false, 'overlay present');
+  const card = view.statusCard('instagram', true, view.readState(JSON.stringify({ qf: 1, kind: 'state', state: await page.evaluate(() => window.__INSTA_INJECTOR.inspect()) }), 'instagram'));
+  check(S, 'Settings says the minutes are used up', card.tone === 'warn' && /used up/.test(card.sub || ''), JSON.stringify(card));
+  check(S, 'no page errors with the limit', errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
 async function countNavigations(page) {
   let navigations = 0;
   page.on('framenavigated', f => { if (f === page.mainFrame()) navigations++; });
@@ -1060,6 +1157,7 @@ async function suitePagedExtras(browser, tag) {
       await suitePhone(browser, tag);
       await suiteFollowingLoop(browser, tag);
       await suiteSearchLoop(browser, tag);
+      await suiteLink(browser, tag);
     } catch (e) {
       check(tag, 'suite crashed', false, e.stack);
     }

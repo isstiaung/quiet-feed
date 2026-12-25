@@ -127,6 +127,25 @@ async function suiteX(browser, tag) {
   check(S, 'Open messages goes to X messages', page.url() === `${X}/messages`, page.url());
   check(S, 'no overlay in messages', !(await page.$('[data-ind-ui="limit"]')), 'overlay present');
 
+  // A post someone sent, opened by the app, shows past the limit: under its
+  // author's name, with a photo open, and under X's nameless address.
+  const at = async path => {
+    await page.evaluate(to => window.__app.go(to), path);
+    await page.waitForTimeout(1300);
+    return page.evaluate(() => { const s = window.__INSTA_INJECTOR.inspect(); return { overlay: !!document.querySelector('[data-ind-ui="limit"]'), limit: s.limit.state, pass: s.pass }; });
+  };
+  // (Opening messages loaded a new page, which starts with the limit's usual minutes.)
+  await page.evaluate(() => window.__INSTA_INJECTOR.updateFilters({ xDailyLimit: true }, { xDailyLimitMinutes: 15 }));
+  await page.evaluate(() => window.__INSTA_INJECTOR.setPass('/friend/status/123'));
+  const sent = [await at('/friend/status/123'), await at('/friend/status/123/photo/1'), await at('/i/web/status/123')];
+  check(S, 'past the limit, the post a link opened shows under each of its addresses',
+    sent.every(s => !s.overlay && s.limit === 'passed' && s.pass === 'here'), JSON.stringify(sent));
+  const other = await at('/friend/status/456');
+  check(S, 'another post meets the limit', other.overlay && other.limit === 'reached' && other.pass === 'elsewhere', JSON.stringify(other));
+  await page.evaluate(() => window.__INSTA_INJECTOR.setPass(null));
+  const ended = await at('/friend/status/123');
+  check(S, 'and so does the first, once the pass is taken back', ended.overlay && ended.pass === 'none', JSON.stringify(ended));
+
   check(S, 'no page errors', errors.length === 0, errors.join(' | '));
   await context.close();
 }

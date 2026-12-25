@@ -34,6 +34,9 @@ sites/<id>/
 5. Run `npm run sync`, then `npm test`. Sync joins the folder into the engine
    and adds the site's pages to the extension's manifest. The app's site
    switcher and the popup pick the site up by themselves.
+   For the app to open the site's links, add its hosts to `intentFilters` in
+   `mobile/app.json` (a test fails until they match `matches`), and give the
+   site `linkItems` and `linkDrop`.
 6. Write the folder's `README.md`, including which rules a person has
    confirmed on the live site and when. Until then a selector is a guess.
 

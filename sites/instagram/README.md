@@ -25,5 +25,11 @@ like counts, app promos, notification badges, autoplay and the daily limit.
   you" heading; `hideNotesRow` finds the row of Notes bubbles above the chats; `hideAdPost`
   hides a post labelled "Ad" that has no page of its own.
 - **Following feed:** `preferredFeed` in `site.js` says where it lives.
+- **Links opened in the app** (`linkItems`, `linkDrop`): not yet seen on the
+  live site. Guesses: a reel's own page is `/reel/<id>/` or `/reels/<id>/`
+  and nothing on it is an `article` holding a link to another reel (the
+  rule that hides reels in a feed is off on those pages); moving to the next
+  reel changes the address, which is what sends you back; `igsh` and
+  `igshid` are the only parts of a shared address that name the sharer.
 - **Tests:** `site.test.js`, against `fixtures/mock.html`, in Chromium and
   WebKit.

@@ -24,6 +24,8 @@ export interface SiteDefinition {
   messagesPath: string;
   limitExempt: RegExp;
   preferredFeed?: { feature: string; path: string; url: string; chosen: RegExp; active: RegExp };
+  linkItems?: RegExp[];
+  linkDrop?: RegExp;
 }
 
 export interface FilterDefinition {
@@ -52,6 +54,12 @@ export const GROUPS: Array<{ id: 'hide' | 'feed' | 'time'; label: string }>;
 
 /** The site a hostname belongs to, or null if Quiet Feed doesn't run there. */
 export function siteForHost(hostname: string): SiteDefinition | null;
+
+/**
+ * What makes two addresses on a site the same page, for a page opened from a
+ * link someone sent: the item's id where the site names one, else the path.
+ */
+export function passKey(site: SiteDefinition, pathname: string): { key: string; item: boolean };
 
 /** Stored on/off choices with defaults filled in for anything missing. */
 export function resolveEnabled(

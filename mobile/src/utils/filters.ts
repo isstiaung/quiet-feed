@@ -3,6 +3,7 @@ import {
   FilterDefinition,
   SITES as SHARED_SITES,
   SiteDefinition,
+  passKey,
   resolveEnabled,
   resolveSettings,
   siteForHost,
@@ -78,13 +79,21 @@ const BLOCK_RULES = FILTERS.flatMap(filter =>
  * The toast message if this URL is a page an enabled filter blocks,
  * otherwise null. React Native's URL class can't read hostnames, so the URL
  * is split with a regular expression.
+ *
+ * `pass` is the path of a page opened from a link someone sent. That one
+ * post is let through, under any of its addresses, as the engine does (see
+ * setPass there); nothing else is.
  */
-export function blockedMessageFor(url: string, enabledMap: EnabledMap): string | null {
+export function blockedMessageFor(url: string, enabledMap: EnabledMap, pass?: string | null): string | null {
   const match = /^https?:\/\/(?:[^@/?#]*@)?([^:/?#]+)(?::\d+)?(\/[^?#]*)?/i.exec(url);
   if (!match) return null;
   const site = siteForHost(match[1]);
   if (!site) return null;
   const pathname = match[2] || '/';
+  if (pass) {
+    const here = passKey(site, pathname);
+    if (here.item && here.key === passKey(site, pass).key) return null;
+  }
   for (const rule of BLOCK_RULES) {
     if (rule.siteId === site.id && enabledMap[rule.filterId] && rule.pattern.test(pathname)) {
       return rule.message;
