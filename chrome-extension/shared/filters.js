@@ -22,6 +22,14 @@
  *                 { feature, path, url, chosen, active }. `chosen` matches a
  *                 query string in which some version was picked; `active`
  *                 matches the preferred one.
+ *   linkItems     optional. RegExps tested against a path; the first group
+ *                 is the site's id for the one item (a post) that address
+ *                 shows. Used for a page the app opened from a link someone
+ *                 sent (see passKey below and setPass in the engine): the
+ *                 same item counts under any of its addresses, and only an
+ *                 item is let through a filter that blocks its kind.
+ *   linkDrop      optional. A RegExp for the names of query parameters that
+ *                 only say who shared a link; the app leaves them off.
  *   filters       the filters below
  *
  * Fields on each filter:
@@ -113,6 +121,20 @@
     return SITES.find(site => site.hosts.test(hostname || '')) || null;
   }
 
+  // What makes two addresses the same page, for a page let through because
+  // it was opened from a link someone sent. Where the site names an item in
+  // the path, that id, so a post counts under any of its addresses. Anywhere
+  // else, the path itself.
+  function passKey(site, pathname) {
+    const path = String(pathname || '/');
+    const items = (site && site.linkItems) || [];
+    for (let i = 0; i < items.length; i++) {
+      const found = items[i].exec(path);
+      if (found && found[1]) return { key: 'item:' + found[1], item: true };
+    }
+    return { key: 'path:' + (path.replace(/\/+$/, '') || '/'), item: false };
+  }
+
   // How stored choices become the active state. The engine, the popup, the
   // background worker and the mobile app all call these, so they always agree.
 
@@ -153,12 +175,12 @@
   // Export for Node (sync script), Metro (mobile app), extension pages,
   // service workers and WebViews.
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { FILTERS, SITES, KINDS, GROUPS, siteForHost, resolveEnabled, resolveSettings };
+    module.exports = { FILTERS, SITES, KINDS, GROUPS, siteForHost, passKey, resolveEnabled, resolveSettings };
   }
   if (root) {
     root.__QUIET_FEED = { defineSite, defineHooks };
     root.__INSTA_FILTERS = FILTERS;
-    root.__INSTA_FILTER_STATE = { resolveEnabled, resolveSettings, siteForHost, SITES, GROUPS };
+    root.__INSTA_FILTER_STATE = { resolveEnabled, resolveSettings, siteForHost, passKey, SITES, GROUPS };
   }
 })(typeof globalThis !== 'undefined' ? globalThis
   : typeof self !== 'undefined' ? self
@@ -224,6 +246,11 @@
     homePath: '/',
     messagesPath: '/direct/inbox/',
     limitExempt: /^\/(direct|accounts)\//,
+    // A post, a reel or a video, under any of its addresses. Not the pages
+    // that list reels by the sound they use.
+    linkItems: [/^\/(?:[^/]+\/)?(?:p|reel|reels|tv)\/(?!audio\/)([A-Za-z0-9_-]+)/],
+    // Added by the Share button: which account shared the link.
+    linkDrop: /^(igsh|igshid|fbclid|utm_\w+)$/i,
     // The chronological feed of accounts you follow, used while the
     // Following Feed filter is on.
     preferredFeed: {
@@ -252,7 +279,9 @@
         selectors: [
           // The post in a feed, or the tile in a profile grid. Reels shared in
           // DMs stay visible so the chat makes sense; opening one is blocked.
-          { selector: REEL_LINK, action: 'hideReel', context: 'notDirect' },
+          // Not on a reel's own page, which is only ever shown when the app
+          // opened it from a link someone sent (see linkItems).
+          { selector: REEL_LINK, action: 'hideReel', context: 'notDirect', path: /^(?!\/reels?\/)/ },
         ],
       },
       block: [
@@ -627,6 +656,11 @@
     homePath: '/home',
     messagesPath: '/messages',
     limitExempt: /^\/(messages|settings|login|logout|i\/flow|i\/chat)(\/|$)/,
+    // A post, under its author's name or the nameless address X also uses,
+    // and with or without a photo or video open.
+    linkItems: [/^\/(?:[^/]+|i\/web)\/status\/(\d+)/],
+    // Added by the Share button: where and by whom the link was shared.
+    linkDrop: /^(s|t|ref_src|ref_url|utm_\w+)$/i,
     filters: [
     {
       id: 'xFollowingTab',

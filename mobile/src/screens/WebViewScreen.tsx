@@ -16,12 +16,14 @@ import WebView, { WebViewMessageEvent, WebViewNavigation } from 'react-native-we
 import {
   buildForegroundScript,
   buildInjectScript,
+  buildPassScript,
   buildStateScript,
   buildToastScript,
   buildUpdateScript,
 } from '../utils/filterBridge';
 import { EnabledMap, SITES, SettingsMap, blockedMessageFor, isSiteUrl, isWebAddress, mayLoad, offSiteHost, startUrl } from '../utils/filters';
 import { PageState, isStateMessage, readSaveNote, readState, withSaveNote } from '../utils/settingsView';
+import type { IncomingLink } from '../utils/incomingLink';
 import {
   buildCollectorFlushScript,
   buildCollectorFocusScript,
@@ -44,6 +46,8 @@ interface Props {
   /** False while the whole app is in the background. */
   appActive: boolean;
   reporter: Reporter;
+  /** A link opened from outside the app, with a count that changes for each one. */
+  link: OpenedLink | null;
   /** Told the site that is showing and every site that is loaded. */
   onOpenSettings: (siteId: string, loaded: string[]) => void;
   /** What a site's page answered when asked what it is doing. */
@@ -55,16 +59,30 @@ interface Config {
   settings: SettingsMap;
 }
 
+export interface OpenedLink extends IncomingLink {
+  /** Goes up by one for each link, so the same address opened twice is two links. */
+  n: number;
+}
+
 interface LoadRequest {
   url: string;
   isTopFrame?: boolean;
 }
 
-export default function WebViewScreen({ config, active, appActive, reporter, onOpenSettings, onPageState }: Props) {
+export default function WebViewScreen({ config, active, appActive, reporter, link, onOpenSettings, onPageState }: Props) {
   const [styles] = useStyles(makeStyles);
-  const [activeSite, setActiveSite] = useState(SITES[0].id);
+  // The app opens on its first site, or on the site of the link that opened it.
+  const [activeSite, setActiveSite] = useState(link ? link.siteId : SITES[0].id);
   // Sites opened so far. Each keeps its WebView, so switching keeps your place.
-  const [opened, setOpened] = useState<string[]>([SITES[0].id]);
+  const [opened, setOpened] = useState<string[]>([link ? link.siteId : SITES[0].id]);
+  // A link that arrives while the app is open brings its site to the front.
+  const shownLink = useRef(link ? link.n : 0);
+  useEffect(() => {
+    if (!link || link.n === shownLink.current) return;
+    shownLink.current = link.n;
+    setActiveSite(link.siteId);
+    setOpened(prev => (prev.includes(link.siteId) ? prev : [...prev, link.siteId]));
+  }, [link]);
   const backHandlers = useRef<Record<string, () => boolean>>({});
   const homeHandlers = useRef<Record<string, () => void>>({});
 
@@ -147,6 +165,7 @@ export default function WebViewScreen({ config, active, appActive, reporter, onO
             covered={!active}
             onPageState={onPageState}
             config={applied}
+            link={link && link.siteId === siteId ? link : null}
             collector={collector}
             reporter={reporter}
             injectScript={injectScript}
@@ -172,6 +191,8 @@ interface SiteWebViewProps {
   covered: boolean;
   onPageState: (siteId: string, state: PageState) => void;
   config: Config;
+  /** A link opened from outside the app, when it is for this site. */
+  link: OpenedLink | null;
   collector: CollectorConfig | null;
   reporter: Reporter;
   injectScript: string;
@@ -179,7 +200,7 @@ interface SiteWebViewProps {
   registerHome: (handler: () => void) => void;
 }
 
-function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, collector, reporter, injectScript, registerBack, registerHome }: SiteWebViewProps) {
+function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, link, collector, reporter, injectScript, registerBack, registerHome }: SiteWebViewProps) {
   const [styles, t] = useStyles(makeStyles);
   // Where the WebView is when a link has led it off the site: that page's
   // host and address. Null on the site itself.
@@ -191,7 +212,23 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
   const pageUrl = useRef('');
   // Changed only to go back to the site's first page: a new source reloads
   // the page and loses your place.
-  const [source, setSource] = useState(() => ({ uri: startUrl(siteId, config.enabledMap) }));
+  const [source, setSource] = useState(() => ({ uri: link ? link.url : startUrl(siteId, config.enabledMap) }));
+  // The path of the page opened from a link someone sent. The engine lets
+  // that one page through a filter that blocks its kind, and through a used-up
+  // daily limit; going back to the site's first page ends it.
+  const [pass, setPass] = useState<string | null>(link ? link.path : null);
+  const openedLink = useRef(link ? link.n : 0);
+  useEffect(() => {
+    if (!link || link.n === openedLink.current) return;
+    openedLink.current = link.n;
+    setPass(link.path);
+    // The page that is open is told now; the page about to load is told by
+    // the script it loads with.
+    webViewRef.current?.injectJavaScript(buildPassScript(link.path));
+    // The same address again is no change, so ask the page to go there.
+    if (link.url === source.uri) webViewRef.current?.injectJavaScript(`location.href = ${JSON.stringify(link.url)}; true;`);
+    setSource({ uri: link.url });
+  }, [link, source]);
   // A new key makes a new WebView, for when Android has killed the old one's page.
   const [viewKey, setViewKey] = useState(0);
 
@@ -200,10 +237,10 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
   // background) starts out knowing that, so it counts no time and no attention.
   const pageScript = useMemo(
     () =>
-      injectScript +
+      (pass ? buildInjectScript(config.enabledMap, config.settings, pass) : injectScript) +
       (onScreen ? '' : buildForegroundScript(false)) +
       (collector ? buildCollectorScript(collector, onScreen) : ''),
-    [injectScript, collector, onScreen],
+    [injectScript, config, pass, collector, onScreen],
   );
 
   // Changed choices reach the open page without a reload.
@@ -298,6 +335,9 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
   useEffect(() => {
     registerHome(() => {
       const uri = startUrl(siteId, config.enabledMap);
+      // Going home leaves the page a link opened.
+      setPass(null);
+      webViewRef.current?.injectJavaScript(buildPassScript(null));
       // The same address again is no change, so ask the page to go there.
       if (uri === source.uri) webViewRef.current?.injectJavaScript(`location.href = ${JSON.stringify(uri)}; true;`);
       setSource({ uri });
@@ -316,6 +356,8 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
 
   const goHome = () => {
     const uri = startUrl(siteId, config.enabledMap);
+    setPass(null);
+    webViewRef.current?.injectJavaScript(buildPassScript(null));
     if (uri === source.uri) webViewRef.current?.injectJavaScript(`location.href = ${JSON.stringify(uri)}; true;`);
     setSource({ uri });
   };
@@ -326,14 +368,14 @@ function SiteWebView({ siteId, visible, onScreen, covered, onPageState, config, 
     (request: LoadRequest) => {
       if (!mayLoad(request.url, pageUrl.current)) return false;
       if (request.isTopFrame === false) return true;
-      const message = blockedMessageFor(request.url, config.enabledMap);
+      const message = blockedMessageFor(request.url, config.enabledMap, pass);
       if (message) {
         webViewRef.current?.injectJavaScript(buildToastScript(message));
         return false;
       }
       return true;
     },
-    [config],
+    [config, pass],
   );
 
   const siteLabel = SITES.find(site => site.id === siteId)?.label ?? 'the site';

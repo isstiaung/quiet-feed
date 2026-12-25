@@ -64,7 +64,8 @@ __INSTA_INJECTOR.inspect()
 |---|---|---|
 | `engine` | `idle`, `waiting` (no `<body>` yet), `running` | `initFilters`, `start`, `destroyFilters` |
 | `page` | `allowed`, `blocked` (hidden and leaving), `redirecting` | `guardUrl` only |
-| `limit.state` | `off`, `exempt`, `counting`, `paused` (tab hidden, or covered in the app), `reached` | `trackUsage`, `showLimit`, `hideLimit`, `setForeground` |
+| `limit.state` | `off`, `exempt`, `counting`, `paused` (tab hidden, or covered in the app), `reached`, `passed` (used up, but the page showing is the one a link opened; its time still counts) | `trackUsage`, `showLimit`, `hideLimit`, `setForeground`, `setPass` |
+| `pass` | `none`, `here` (the app opened this page from a link someone sent, and it is let through a filter that blocks its kind and through a used-up limit), `elsewhere` (there is such a page, and this isn't it). Two addresses are the same page when `passKey` in `shared/registry.js` says so: the same item id where the site's `linkItems` names one, else the same path | `setPass` only (the app calls it; see `mobile/src/utils/incomingLink.ts` for what it accepts as a link) |
 | `redirects.following`, `redirects.search` | `on`, `tripped` (loop guard gave up for this tab), `unavailable` (no session storage) | `redirectAllowed` |
 | `redirectedFrom` | `null`, or the path the engine moved you from (`/reels/`), or `tab:<name>` for a tab it switched away from. Also on the page as `<html data-ind-redirected-from>` | `noteRedirect`, `applyRedirectMark`, `preferTab` |
 | `usageKept` | `host` when the host gave the engine its own place for today's count (`setUsageStore`; the extension does, so the site can't read or change it), else `page` (the site's localStorage; the app, where the site could read or change it) | `setUsageStore` |

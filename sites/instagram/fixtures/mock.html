@@ -97,7 +97,10 @@
       <!-- Messages that are exactly the words of a heading. -->
       <div id="dm-chat"><div id="dm-says-suggested"><span>Suggested for you</span></div><div id="dm-says-posts"><span>Suggested posts</span></div><div id="dm-after"><span>see you at six</span></div></div>`,
     search: `<input id="search-input" placeholder="Search">`,
-    blocked: `<video id="blocked-video"></video><p id="blocked-content">BLOCKED CONTENT</p>`,
+    blocked: `<video id="blocked-video"></video><p id="blocked-content">BLOCKED CONTENT</p>
+      <!-- A reel's own page: the reel links to itself, and to the reel after it. -->
+      <article id="reel-article"><a href="/reel/lnk1/" id="reel-self">this reel</a></article>
+      <a href="/reels/next1/" id="reel-next">next reel</a>`,
     other: `<p id="other-page">post page</p>`,
   };
 

@@ -15,6 +15,7 @@
  *   setSaver(fn)                                the host keeps saved posts itself: fn({ url, id }) -> Promise of true when kept
  *   noteSaved(id)                               the host kept a post you saved with the site's own button: say so
  *   setForeground(on)                           the host app says whether the page is on screen
+ *   setPass(pathname)                           the host opened this page from a link someone sent: let that one page through (null: none)
  *
  * The engine holds several small state machines. Each has named states that
  * inspect() reports, so the popup, the tests and bug reports all read the
@@ -22,7 +23,8 @@
  *
  *   engine     idle -> waiting (no <body> yet) -> running -> idle (destroyed)
  *   page       allowed | blocked (shield up, leaving) | redirecting
- *   limit      off | exempt | counting | paused (tab hidden or covered) | reached
+ *   limit      off | exempt | counting | paused (tab hidden or covered) | reached | passed (used up, but this page is let through)
+ *   pass       none | here (this page was opened from a link, and is let through) | elsewhere
  *   redirects  per automatic redirect: on | tripped (loop guard) | unavailable
  *   redirectedFrom  the path (or 'tab:<name>') the engine moved you from, or null
  *   feedMode   normal | paged (one item per screen)
@@ -102,6 +104,9 @@
   let lastGestureTarget = null;
   let lastGestureCanPlay = false;
   let limitMadeInert = false;
+  // The one page the host let through because it was opened from a link
+  // someone sent: { path }. Set only by setPass().
+  let pass = null;
   let seenSets = [];
   let startPending = false;
   let lastNarrow = null;
@@ -1686,7 +1691,22 @@
 
   // ── URL guard ──
 
+  // Whether an address is the page the host let through, and if so whether
+  // it is a single item (a post) or some other page.
+  function passFor(pathname) {
+    if (!pass || !site) return null;
+    const keyOf = root.__INSTA_FILTER_STATE && root.__INSTA_FILTER_STATE.passKey;
+    if (!keyOf) return null;
+    const here = keyOf(site, pathname);
+    return here.key === keyOf(site, pass.path).key ? here : null;
+  }
+
   function findBlock(pathname) {
+    // One post someone sent you is shown even where its kind is blocked.
+    // Only a post: a link to a blocked section stays blocked, and so does
+    // whatever the post leads on to.
+    const through = passFor(pathname);
+    if (through && through.item) return null;
     for (const entry of plan.blockRules) {
       if (entry.rule.path.test(pathname)) return entry;
     }
@@ -2069,9 +2089,14 @@
       hideLimit();
       return;
     }
-    const usage = readUsage();
-    if (usage.seconds + unsavedSeconds >= limitSeconds(usage)) showLimit(usage);
+    // A page opened from a link someone sent still shows; its time counts.
+    if (limitUsedUp() && !passFor(location.pathname)) showLimit(readUsage());
     else hideLimit();
+  }
+
+  function limitUsedUp() {
+    const usage = readUsage();
+    return usage.seconds + unsavedSeconds >= limitSeconds(usage);
   }
 
   function minutesText(seconds) {
@@ -2233,6 +2258,7 @@
     if (!featureOn('dailyLimit')) return 'off';
     if (limitShown) return 'reached';
     if (isLimitExempt()) return 'exempt';
+    if (passFor(location.pathname) && limitUsedUp()) return 'passed';
     return isOnScreen() ? 'counting' : 'paused';
   }
 
@@ -2282,6 +2308,7 @@
       limit,
       redirects,
       redirectedFrom,
+      pass: !pass || !filters.length ? 'none' : passFor(location.pathname) ? 'here' : 'elsewhere',
       feedMode: filters.length && pagedOn() ? 'paged' : 'normal',
       feedEnd: filters.length && pagedOn() ? feedEnd : 'open',
       backTo: filters.length && pagedOn() ? safe(() => { const items = pagedItems(); return backTarget(items, currentItem(items)); }) || 'none' : 'none',
@@ -2311,6 +2338,18 @@
       flushUsage();
       pauseAllMedia();
     }
+  }
+
+  // The host says this page was opened from a link someone sent (null: no
+  // such page). That one page is shown even if a filter blocks its kind or
+  // today's limit is used up. A page judged before the host said so is
+  // judged again.
+  function setPass(pathname) {
+    const next = typeof pathname === 'string' && pathname.charAt(0) === '/' ? { path: pathname.slice(0, 500) } : null;
+    if ((pass && pass.path) === (next && next.path)) return;
+    pass = next;
+    if (!filters.length || !listening) return;
+    if (!guardUrl()) updateLimitOverlay();
   }
 
   function onVisibility() {
@@ -2486,7 +2525,7 @@
     cutoffs = [];
   }
 
-  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, noteSaved, setForeground, setSaver, setUsageStore };
+  const api = { initFilters, updateFilters, destroyFilters, notify: showToast, inspect, noteSaved, setForeground, setPass, setSaver, setUsageStore };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

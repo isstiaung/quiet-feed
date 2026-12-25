@@ -16,6 +16,10 @@ daily limit.
   is a guess: if ads come back, look there first.
 - **Tests:** `site.test.js`, against `fixtures/mock.html`, in Chromium and
   WebKit.
+- **Links opened in the app** (`linkItems`, `linkDrop`): not yet seen on the
+  live site. A post is `/<name>/status/<id>` or `/i/web/status/<id>`, with
+  anything after the id (a photo, a video) still the same post; `s` and `t`
+  are taken to be what the Share button adds.
 - **One at a Time** (off by default): seen working in the Android app on
   2026-12-20 (Skip, Back, Save to Rot Report, Undo). The keys and the light
   look are not yet seen on the live site. X positions its timeline cells itself as you

@@ -144,7 +144,7 @@ export function readState(data: string, siteId: string): PageState | null {
     hidden[filter.id] = entry && typeof entry === 'object' && entry.enabled === true ? count(entry.hidden) : 0;
   }
   const limit = (snapshot.limit && typeof snapshot.limit === 'object' ? snapshot.limit : {}) as Record<string, unknown>;
-  const limitState = typeof limit.state === 'string' && ['counting', 'paused', 'exempt', 'reached'].includes(limit.state)
+  const limitState = typeof limit.state === 'string' && ['counting', 'paused', 'exempt', 'reached', 'passed'].includes(limit.state)
     ? limit.state
     : 'off';
   return {
@@ -217,7 +217,8 @@ export function statusCard(siteId: string, opened: boolean, state: PageState | n
     };
     const limit = state.limit;
     if (limit.state !== 'off') {
-      const reached = limit.state === 'reached';
+      // 'passed': used up, and the page showing is one opened from a link.
+      const reached = limit.state === 'reached' || limit.state === 'passed';
       card.sub = reached
         ? `Today's ${minutes(limit.allowedSeconds)} minutes are used up`
         : `${minutes(limit.usedSeconds)} of ${minutes(limit.allowedSeconds)} minutes used today`;

@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Linking, Platform, StyleSheet, View } from 'react-native';
+import * as Sharing from 'expo-sharing';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import WebViewScreen from './src/screens/WebViewScreen';
+import WebViewScreen, { OpenedLink } from './src/screens/WebViewScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import { EnabledMap, SettingsMap } from './src/utils/filters';
 import { loadFilters, loadSettings, saveFilters, saveSettings } from './src/utils/storage';
 import type { PageState } from './src/utils/settingsView';
+import { readLink } from './src/utils/incomingLink';
 import { reporter } from './src/report';
 import { matchBackgroundSend } from './src/backgroundSend';
 import { useTheme } from './src/theme';
@@ -47,6 +49,46 @@ export default function App() {
   }, []);
   const gotPageState = useCallback((siteId: string, state: PageState) => {
     setPageStates(current => (siteId in current ? { ...current, [siteId]: state } : current));
+  }, []);
+
+  // A link to one of the sites, tapped in another app or sent here with
+  // Share, opens in the app (see incomingLink.ts for what is accepted).
+  const [link, setLink] = useState<OpenedLink | null>(null);
+  useEffect(() => {
+    const take = (text: unknown) => {
+      const found = readLink(text);
+      if (!found) return false;
+      setLink(last => ({ ...found, n: (last ? last.n : 0) + 1 }));
+      // The page shows, even if Settings was open.
+      setPageStates({});
+      setScreen('webview');
+      return true;
+    };
+    // What was shared is read once and then forgotten, so coming back to
+    // the app later doesn't open it again.
+    const takeShared = () => {
+      try {
+        const shared = Sharing.getSharedPayloads();
+        if (!shared.length) return;
+        Sharing.clearSharedPayloads();
+        for (const item of shared) {
+          if ((item.shareType === 'text' || item.shareType === 'url') && take(item.value)) return;
+        }
+      } catch (e) { /* nothing shared, or sharing isn't available */ }
+    };
+    void Linking.getInitialURL().then(url => { take(url); }).catch(() => undefined);
+    takeShared();
+    const links = Linking.addEventListener('url', event => {
+      take(event.url);
+      takeShared();
+    });
+    const state = AppState.addEventListener('change', next => {
+      if (next === 'active') takeShared();
+    });
+    return () => {
+      links.remove();
+      state.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -136,6 +178,7 @@ export default function App() {
           active={screen === 'webview'}
           appActive={appActive}
           reporter={reporter}
+          link={link}
           onOpenSettings={openSettings}
           onPageState={gotPageState}
         />

@@ -56,6 +56,11 @@
     homePath: '/',
     messagesPath: '/direct/inbox/',
     limitExempt: /^\/(direct|accounts)\//,
+    // A post, a reel or a video, under any of its addresses. Not the pages
+    // that list reels by the sound they use.
+    linkItems: [/^\/(?:[^/]+\/)?(?:p|reel|reels|tv)\/(?!audio\/)([A-Za-z0-9_-]+)/],
+    // Added by the Share button: which account shared the link.
+    linkDrop: /^(igsh|igshid|fbclid|utm_\w+)$/i,
     // The chronological feed of accounts you follow, used while the
     // Following Feed filter is on.
     preferredFeed: {
@@ -84,7 +89,9 @@
         selectors: [
           // The post in a feed, or the tile in a profile grid. Reels shared in
           // DMs stay visible so the chat makes sense; opening one is blocked.
-          { selector: REEL_LINK, action: 'hideReel', context: 'notDirect' },
+          // Not on a reel's own page, which is only ever shown when the app
+          // opened it from a link someone sent (see linkItems).
+          { selector: REEL_LINK, action: 'hideReel', context: 'notDirect', path: /^(?!\/reels?\/)/ },
         ],
       },
       block: [

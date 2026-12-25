@@ -32,6 +32,7 @@ execFileSync(tsc, [
   'src/utils/filters.ts',
   'src/utils/theme.ts',
   'src/utils/settingsView.ts',
+  'src/utils/incomingLink.ts',
   'src/generated/sharedEngine.ts',
   'src/generated/filters.js',
   'src/generated/rotReport.ts',

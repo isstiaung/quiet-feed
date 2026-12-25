@@ -134,6 +134,28 @@ fda8a432585156b9d702501ddd7950f6cf719c469ced995a440758afe08b9153
 Log in with a username and password inside the app. "Sign in with Google" and
 "Sign in with Apple" don't work inside an embedded web view.
 
+#### Opening links in the app
+
+A link someone sends you would otherwise open in your browser or in the
+site's own app, with nothing filtered. There are two ways to open it in
+Quiet Feed instead:
+
+- **Share.** Long-press the link (or use the other app's Share button) and
+  pick Quiet Feed. This works everywhere, with nothing to set up.
+- **Tap.** Android only hands a site's links to an app when you say so. In
+  Android's Settings, open Apps, Quiet Feed, **Open by default**, **Add
+  link**, and tick the addresses you want (instagram.com, x.com,
+  twitter.com). If the site's own app is installed, switch its "Open
+  supported links" off in the same place. Short links such as `t.co` are not
+  the sites' own addresses and keep opening in the browser.
+
+The one page the link names is let through: a single reel plays even with
+Hide Reels on, and a post shows even when today's limit is used up (its time
+still counts). Everything it leads on to is filtered as usual, so the next
+reel is still blocked and the limit still stops you. Tap the site's name at
+the top to leave the link behind. A link to a blocked section, such as
+Explore or a hashtag page, stays blocked.
+
 ### Building the app yourself (Android and iOS)
 
 The app is built with Expo and React Native. You need Node 22 or newer, and
@@ -188,6 +210,11 @@ own.
   Rot Report can tell Quiet Feed that it kept a post you bookmarked with the
   site's own button, and Quiet Feed shows "Saved to Rot Report".
 - The app stores your choices on the device.
+- When you share something to the app, or tap a link it opens, the app looks
+  through that text for the first `https` address on instagram.com, x.com or
+  twitter.com and opens it, leaving off the parts of the address that only
+  say who shared it (`igsh`, `utm_…`, and X's `s` and `t`). The rest of the
+  text is dropped, and nothing is kept or sent anywhere.
 - Today's count for the daily limit stays on your device. The extension
   keeps it in its own storage, where the site can't read or change it. The
   app keeps it in the site's local storage inside the app, where the site
@@ -290,6 +317,9 @@ report its whole state on request, which is what the popup displays.
 - On phones, the search button leads to `/explore/search/`. If Instagram drops
   that page, Explore falls back to being blocked.
 - The time limit is a speed bump, not parental control. It can be switched off.
+- Opening links in the app is new and has not been seen on the live sites.
+  It assumes a reel's address is `/reel/<id>/` or `/reels/<id>/`, and that
+  moving to the next reel changes the address.
 
 ## Development
 

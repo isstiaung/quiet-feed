@@ -33,6 +33,11 @@
     homePath: '/home',
     messagesPath: '/messages',
     limitExempt: /^\/(messages|settings|login|logout|i\/flow|i\/chat)(\/|$)/,
+    // A post, under its author's name or the nameless address X also uses,
+    // and with or without a photo or video open.
+    linkItems: [/^\/(?:[^/]+|i\/web)\/status\/(\d+)/],
+    // Added by the Share button: where and by whom the link was shared.
+    linkDrop: /^(s|t|ref_src|ref_url|utm_\w+)$/i,
     filters: [
     {
       id: 'xFollowingTab',

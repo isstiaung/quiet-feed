@@ -70,6 +70,24 @@ check('a made-up kind is refused', kindThrew, '');
 // The extension runs on exactly the pages the sites ask for.
 const manifest = JSON.parse(fs.readFileSync(path.join(bundle.ROOT, 'chrome-extension/manifest.json'), 'utf8'));
 check('manifest matches come from the sites', manifest.content_scripts[0].matches.join(',') === shared.SITES.flatMap(s => s.matches).join(','), manifest.content_scripts[0].matches.join(','));
+// The app asks Android for links to the sites' own pages, and to be offered
+// in Share for text. Nothing else: not other hosts, not plain http, not
+// files, and never as the verified owner of those pages.
+const appConfig = JSON.parse(fs.readFileSync(path.join(bundle.ROOT, 'mobile/app.json'), 'utf8')).expo;
+const linkFilters = appConfig.android.intentFilters || [];
+const asked = linkFilters.flatMap(filter => filter.data).map(d => d.scheme + '://' + d.host).sort();
+const siteHosts = Array.from(new Set(shared.SITES.flatMap(site => site.matches.map(pattern => 'https://' + /^[^:]+:\/\/([^/*]+)\//.exec(pattern)[1])))).sort();
+check('the app asks for links to exactly the sites\' own hosts, over https',
+  linkFilters.length === 1 && linkFilters[0].action === 'VIEW' && JSON.stringify(asked) === JSON.stringify(siteHosts) &&
+  linkFilters[0].data.every(d => Object.keys(d).sort().join() === 'host,scheme'), JSON.stringify([asked, siteHosts]));
+check('and does not claim to be those pages\' verified owner', linkFilters.every(filter => filter.autoVerify === false), JSON.stringify(linkFilters.map(f => f.autoVerify)));
+const sharing = (appConfig.plugins.find(plugin => Array.isArray(plugin) && plugin[0] === 'expo-sharing') || [])[1] || {};
+check('Share offers the app for text only, on Android only',
+  JSON.stringify(sharing) === JSON.stringify({ android: { enabled: true, singleShareMimeTypes: ['text/plain'] } }), JSON.stringify(sharing));
+check('every site says which addresses are one post, and which link parameters only say who shared it',
+  shared.SITES.every(site => Array.isArray(site.linkItems) && site.linkItems.length && site.linkItems.every(re => re instanceof RegExp && !re.global) && site.linkDrop instanceof RegExp),
+  shared.SITES.filter(site => !site.linkItems || !site.linkDrop).map(site => site.id).join());
+
 // The phone's storage for unsent records can't run here. Its write and its
 // move return promises: dropped, the old file could be deleted before the new
 // one is whole.
