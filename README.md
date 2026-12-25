@@ -235,7 +235,8 @@ server", and pair the phone with a code from your server's dashboard.
 With it on, the app sends to the address you typed, and nowhere else:
 
 - the pages you open on Instagram and X: address, title, how long you
-  spent. The address is sent without its query, except on search pages,
+  spent (time counts while you are doing something on the page, or watching
+  a video with its sound on). The address is sent without its query, except on search pages,
   where what you searched for is kept (and on Instagram's home, which feed);
 - the posts you see: who posted, the text (shortened by your server's
   settings), how long each was on screen, and whether you skipped, opened or
@@ -248,7 +249,7 @@ With it on, the app sends to the address you typed, and nowhere else:
   author. Never its text.
 
 It never sends messages: Instagram's and X's message pages are not read at
-all, and nor are login and account pages. It never sends your password or
+all, and nor are login, account and settings pages. It never sends your password or
 cookies, and nothing you type except a search.
 
 The code that reads the page for this is Rot Report's collector, copied into
