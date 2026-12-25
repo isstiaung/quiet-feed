@@ -181,7 +181,8 @@ own.
   runs only on instagram.com, x.com and twitter.com. Your filter choices sync through your
   browser account.
 - When you press Save in One at a Time, the extension offers that post's
-  address to the Rot Report extension, if you have it installed. That is a
+  address to the [Rot Report](https://github.com/isstiaung/rot-report)
+  extension, if you have it installed. That is a
   message between the two extensions on your computer; the website can't see
   it, and nothing is sent if Rot Report isn't there. The other way round,
   Rot Report can tell Quiet Feed that it kept a post you bookmarked with the
@@ -197,8 +198,9 @@ own.
 
 ### Reporting to your own Rot Report server (Android app, off by default)
 
-Rot Report is a separate project: a server
-you run yourself that shows you what you actually read. The Android app can
+[Rot Report](https://github.com/isstiaung/rot-report) is a separate project,
+also open source: a server you run yourself that shows you what you actually
+read. The Android app can
 send to it. This is the one way anything leaves the app, and it stays off
 until you do both of these in Settings: switch on "Send to my Rot Report
 server", and pair the phone with a code from your server's dashboard.
@@ -221,6 +223,13 @@ With it on, the app sends to the address you typed, and nowhere else:
 It never sends messages: Instagram's and X's message pages are not read at
 all, and nor are login and account pages. It never sends your password or
 cookies, and nothing you type except a search.
+
+The code that reads the page for this is Rot Report's collector, copied into
+the app as built (`mobile/vendor/rot-report/`, with the commit it came from
+and each file's checksum in `SOURCE.json`). Its source is in Rot Report's
+repository, which also lists
+[what is recorded](https://github.com/isstiaung/rot-report/blob/main/docs/WHAT-IS-RECORDED.md)
+from the server's side.
 
 How it is kept safe:
 
