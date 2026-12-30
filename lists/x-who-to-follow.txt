@@ -1,0 +1,20 @@
+! Title: Quiet Feed: X, Who to follow
+! Description: Hides the Who to follow box beside the timeline and follow suggestions inside the timeline. Some rules need the site in English
+! Homepage: https://github.com/isstiaung/quiet-feed
+! License: MIT
+! Expires: 1 day
+!
+! Hiding rules only: no rule is aimed at an ad, and nothing here clicks or
+! runs a script. Written against invented sample pages; see the README for
+! what has been checked on the real site.
+
+x.com,twitter.com##aside[aria-label="Who to follow"]
+x.com,twitter.com##div[data-testid="cellInnerDiv"]:has(a[href^="/i/connect_people"])
+! Account cards inside the home timeline. Follower lists elsewhere stay
+x.com,twitter.com##[aria-label="Timeline: Your Home Timeline"] div[data-testid="cellInnerDiv"]:has([data-testid="UserCell"])
+! The "Who to follow" heading inside the home timeline. English only
+x.com,twitter.com##[aria-label="Timeline: Your Home Timeline"] div[data-testid="cellInnerDiv"] h2 span:has-text(/^Who to follow$/):upward(div[data-testid="cellInnerDiv"])
+! List layout: the box beside the timeline (not something around several
+! boxes), and the "Show more" item inside the timeline
+x.com,twitter.com##aside section:has(a[href*="/i/connect_people"]):not(:has(a[href*="/i/trending/"])):not(:has(a[href*="src=trend_click"])):not(:has(nav))
+x.com,twitter.com##main ul > li:has(a[href*="/i/connect_people"])

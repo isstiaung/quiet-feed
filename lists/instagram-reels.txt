@@ -1,0 +1,20 @@
+! Title: Quiet Feed: Instagram, Reels
+! Description: Hides Reels links, the Reels tab on profiles, posts in the feed that are reels, and reel tiles on profiles
+! Homepage: https://github.com/isstiaung/quiet-feed
+! License: MIT
+! Expires: 1 day
+!
+! Hiding rules only: no rule is aimed at an ad, and nothing here clicks or
+! runs a script. Written against invented sample pages; see the README for
+! what has been checked on the real site.
+
+! The Reels item in the menu, and the Reels tab on a profile. Not a link
+! someone typed into a message, which is written out in full
+www.instagram.com##a[href^="/"][href$="/reels/"]
+! A reel in the feed. A hashtag or an account can be called "reel", so links
+! under /explore/ and links that end in /reel/ don't count. A box that also
+! links to an ordinary post is a grid of posts, not one reel, and stays
+www.instagram.com##main article:has(a[href*="/reel/"]:not([href*="/explore/"]):not([href$="/reel/"])):not(:has(a[href*="/p/"]))
+! A reel's tile in a profile's grid. Only on a page that has a profile's own
+! Reels tab, and after the profile's header, so a reel shared in a chat stays
+www.instagram.com##main:has(a[href^="/"][href$="/reels/"]:not([href="/reels/"])) header ~ div a[href*="/reel/"]:not([href*="/explore/"]):not([href$="/reel/"]):has(img)

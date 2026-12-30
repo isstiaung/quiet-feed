@@ -1,0 +1,19 @@
+! Title: Quiet Feed: Instagram, Suggested posts and accounts
+! Description: Hides posts marked Suggested for you and the blocks of accounts to follow. Most rules need the site in English
+! Homepage: https://github.com/isstiaung/quiet-feed
+! License: MIT
+! Expires: 1 day
+!
+! Hiding rules only: no rule is aimed at an ad, and nothing here clicks or
+! runs a script. Written against invented sample pages; see the README for
+! what has been checked on the real site.
+
+! The "Suggested for you ... See All" block beside the feed. A box that also
+! holds a post, a header or a menu is something bigger, and stays
+www.instagram.com##main div:not(:has(article)):not(:has(header)):not(:has(nav)):has(> div > a[href="/explore/people/"])
+! A post Instagram marked "Suggested for you". The words must be in the post's
+! header, so a comment that says the same thing doesn't hide the post
+www.instagram.com##main article header span:has-text(/^Suggested for you$/):upward(article)
+! The "Suggestions for you" row of accounts inside the feed: the nearest box
+! around the words that holds no post, so never the feed itself
+www.instagram.com##main span:not(article span):has-text(/^Suggestions for you$/):upward(div:not(:has(article)):not(:has(nav)))

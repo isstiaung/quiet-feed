@@ -1,0 +1,154 @@
+<!doctype html>
+<!--
+  An invented page shaped like Instagram's web app, used by the tests. It
+  copies the structures the lists look for (posts as <article>, menu links, a
+  stories row of <canvas> avatars, links that change the address without
+  loading a page). It is NOT Instagram's real markup, and nobody's real posts
+  are in it. A rule that works here still needs checking on the live site.
+
+  It also holds things the lists must leave alone: sponsored posts, an app
+  promotion, and messages whose words happen to match a heading. Two such
+  messages are hidden all the same, and tests/expected.js says which.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>(3) Instagram</title>
+<style>
+  body { margin: 0; font-family: sans-serif; }
+  .layout { display: flex; }
+  nav { width: 200px; flex-shrink: 0; }
+  nav a, nav [role="button"] { display: block; position: relative; padding: 8px; }
+  .badge { position: absolute; right: 4px; top: 4px; width: 18px; height: 18px; border-radius: 50%; background: rgb(255, 48, 64); color: #fff; font-size: 11px; text-align: center; }
+  .dot { position: absolute; right: 4px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: rgb(255, 48, 64); }
+  main { flex: 1; }
+  .notes { display: flex; gap: 8px; }
+  .note { width: 80px; }
+  img { width: 40px; height: 40px; display: block; background: #ccc; }
+  article { border: 1px solid #ddd; margin: 8px; padding: 8px; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div class="layout">
+    <nav>
+      <a href="/" id="nav-home">Home</a>
+      <a href="/explore/" id="nav-explore"><svg aria-label="Explore" width="10" height="10"></svg><span>Explore</span></a>
+      <a href="/reels/" id="nav-reels"><span>Reels</span></a>
+      <a href="/shop/" id="nav-shop"><span>Shop</span></a>
+      <a href="/direct/inbox/" id="nav-dm"><svg aria-label="Messenger" width="10" height="10"></svg><span>Messages</span><div class="badge" id="dm-badge">3</div></a>
+      <div role="button" id="nav-notif"><svg aria-label="Notifications" width="10" height="10"></svg><span>Notifications</span><div class="dot" id="notif-dot"></div><span data-bloks-name="ig.components.badge" id="bloks-badge">2</span></div>
+    </nav>
+    <main role="main" id="main"></main>
+  </div>
+</div>
+<script>
+  const PAGES = {
+    feed: `
+      <div id="stories"><div role="list" id="stories-list"><canvas width="66" height="66"></canvas><canvas width="66" height="66"></canvas></div></div>
+      <div id="feed">
+        <div><article id="post-normal">
+          <header><canvas width="42" height="42" id="ring"></canvas><a href="/alice/">alice</a></header>
+          <p>Caption with <a href="/explore/tags/cats/" id="hashtag">#cats</a></p>
+          <video id="feed-video" muted playsinline></video>
+          <span id="views">12.5K views</span>
+          <section><a href="/p/abc/liked_by/"><span id="likes">1,234 likes</span></a></section>
+          <div><a href="/p/abc/comments/"><span id="comments">View all 245 comments</span></a></div>
+          <div role="button" id="save-normal"><svg aria-label="Save" width="24" height="24"></svg></div>
+        </article></div>
+        <div><article id="post-sponsored"><header id="post-sponsored-head"><span>brand</span><span>Sponsored</span></header><div role="button"><svg aria-label="Like" width="24" height="24"></svg></div></article></div>
+        <div><article id="post-caption-sponsored"><p>This trip was not sponsored by anyone</p><div role="button" id="save-caption"><svg aria-label="Remove" width="24" height="24"></svg></div></article></div>
+        <div><article id="post-spanish-ad"><header><span>marca</span><span>Publicidad</span></header></article></div>
+        <div><article id="post-suggested"><header><span>stranger</span><span>Suggested for you</span></header><div role="button"><svg aria-label="Like" width="24" height="24"></svg></div></article></div>
+        <div><article id="post-after-suggested"><p>Friend post after a suggestion</p></article></div>
+        <div><article id="post-short-ad"><header><span>brand</span><span>Ad</span></header><a href="https://shop.example/">Shop now</a><div role="button"><svg aria-label="Like" width="24" height="24"></svg></div><p>Buy it <a href="/explore/tags/p/">#p</a></p></article></div>
+        <div><article id="post-reel"><a href="/reel/xyz/">reel</a></article></div>
+        <!-- An account can be called "reel"; naming it does not make a post a reel. -->
+        <div><article id="post-names-reel"><p>thanks <a href="/reel/">@reel</a></p>
+          <!-- Comments under a post; one commenter's picture has a story ring. -->
+          <ul id="comment-list"><li id="comment-1"><canvas width="32" height="32"></canvas><span>nice</span><time>1h</time></li><li id="comment-2"><span>agreed</span><time>2h</time></li></ul></article></div>
+        <div><article id="post-comment-ad"><header><span>friend</span></header><a href="/p/cmt/"><time>2h</time></a><div role="button"><svg aria-label="Like" width="24" height="24"></svg></div>
+          <!-- Comments that are exactly the words of a label. -->
+          <p><span>someone</span> <span>Ad</span></p><p><span>someone</span> <span>Sponsored</span></p><p><span>someone</span> <span>Suggested for you</span></p><p><span>someone</span> <span id="comment-says-count">12 likes</span></p></article></div>
+        <div id="carousel"><span>Suggestions for you</span>
+          <div><span>bob</span><div role="button">Follow</div></div>
+          <div><span>carol</span><div role="button">Follow</div></div>
+        </div>
+        <div><article id="post-before-cutoff"><p>Older friend post <a href="/explore/tags/reel/" id="tag-reel">#reel</a></p></article></div>
+        <div id="cutoff-heading"><span>Suggested posts</span></div>
+        <div><article id="post-after-cutoff-1"><p>suggested 1</p></article></div>
+        <div><article id="post-after-cutoff-2"><p>suggested 2</p></article></div>
+      </div>
+      <div id="side-sugg">
+        <div id="side-sugg-head"><span>Suggested for you</span><a href="/explore/people/">See All</a></div>
+        <div><span>dave</span><div role="button">Follow</div></div>
+        <div><span>erin</span><div role="button">Follow</div></div>
+      </div>
+      <div id="threads-promo"><a href="https://www.threads.com/" id="threads-link">Threads</a></div>`,
+    profile: `
+      <header id="profile-header"><canvas width="150" height="150" id="profile-ring"></canvas>
+        <a href="/alice/followers/"><span title="12,500"><span id="followers-count">12.5K</span></span> followers</a>
+        <a href="/alice/following/"><span id="following-count">345</span> following</a>
+      </header>
+      <div id="profile-tabs"><a href="/alice/" id="profile-posts-tab">Posts</a><a href="/alice/reels/" id="profile-reels-tab">Reels</a></div>
+      <div id="grid"><a href="/alice/reel/r1/" id="grid-reel"><img alt=""></a><a href="/p/p1/" id="grid-post"><img alt=""></a></div>`,
+    inbox: `
+      <div id="notes-row" class="notes">
+        <div class="note" id="note-mine"><img alt=""><span>Your note</span></div>
+        <div class="note" id="note-friend"><img alt=""><span>friend</span><span>hello!</span></div>
+      </div>
+      <header id="chat-header"><span>bob</span></header>
+      <div id="threads" role="list">
+        <a href="/direct/t/1/"><canvas width="56" height="56"></canvas><img alt=""><span>alice</span></a>
+        <a href="/direct/t/2/"><img alt=""><span>bob</span></a>
+      </div>
+      <div role="button" id="dm-reel-btn">shared reel</div>
+      <a href="/reel/dm2/" id="dm-reel-link">reel link in chat</a>
+      <div id="dm-shared"><a href="/reel/dm3/" id="dm-reel-preview"><img alt=""></a></div>
+      <!-- Messages that are exactly the words of a heading. -->
+      <div id="dm-chat"><div id="dm-says-suggested"><span>Suggested for you</span></div><div id="dm-says-posts"><span>Suggested posts</span></div><div id="dm-says-suggestions"><span>Suggestions for you</span></div><div id="dm-says-note"><span>Your note</span></div><div id="dm-says-count"><span>1,234 likes</span></div><div id="dm-after"><span>see you at six</span></div></div>`,
+    search: `<input id="search-input" placeholder="Search">`,
+    blocked: `<video id="blocked-video"></video><p id="blocked-content">BLOCKED CONTENT</p>
+      <!-- A reel's own page: the reel links to itself, and to the reel after it. -->
+      <article id="reel-article"><a href="/reel/lnk1/" id="reel-self">this reel</a></article>
+      <a href="/reels/next1/" id="reel-next">next reel</a>`,
+    other: `<p id="other-page">post page</p>`,
+  };
+
+  function pageFor(path) {
+    if (path === '/') return 'feed';
+    if (path === '/direct/inbox/') return 'inbox';
+    if (path === '/explore/search/') return 'search';
+    if (/^\/(reels?|stories|explore)\//.test(path) || /\/reels\/$/.test(path)) return 'blocked';
+    if (/^\/[^/]+\/$/.test(path)) return 'profile';
+    return 'other';
+  }
+
+  function render() {
+    document.getElementById('main').innerHTML = PAGES[pageFor(location.pathname)];
+  }
+
+  function go(path) {
+    history.pushState({}, '', path);
+    render();
+  }
+
+  window.__app = { go, render };
+  window.addEventListener('popstate', render);
+
+  // Router-style link handling, like Instagram's React app.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (a && a.getAttribute('href').startsWith('/')) {
+      e.preventDefault();
+      go(a.getAttribute('href'));
+      return;
+    }
+    if (e.target.id === 'dm-reel-btn') go('/reel/dm1/');
+  });
+
+  render();
+</script>
+</body>
+</html>

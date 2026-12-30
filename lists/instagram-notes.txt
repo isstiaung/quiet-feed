@@ -1,0 +1,17 @@
+! Title: Quiet Feed: Instagram, Notes
+! Description: Hides the Notes bubbles above your messages. Needs the site in English
+! Homepage: https://github.com/isstiaung/quiet-feed
+! License: MIT
+! Expires: 1 day
+!
+! Hiding rules only: no rule is aimed at an ad, and nothing here clicks or
+! runs a script. Written against invented sample pages; see the README for
+! what has been checked on the real site.
+
+! A note is a profile picture with words under it, so the words must sit next
+! to a picture. A friend's message that says "Your note" stays. What is
+! hidden is the row around the note: the nearest box that holds pictures one
+! level down and has no link and no time in it, as a list of chats or
+! messages has. (The test sits in :upward() because AdGuard misreads
+! :not(:has()) written before the words.)
+www.instagram.com##main div:has(> img) > span:has-text(/^(Your note|Share a note|Note[.][.][.])$/):upward(div:has(> div > img):not(:has(a[href])):not(:has(time)))

@@ -1,0 +1,20 @@
+! Title: Quiet Feed: X, Trends
+! Description: Hides What is happening, trends, the news box and the whole feed on the Explore page. Search stays. Some rules need the site in English
+! Homepage: https://github.com/isstiaung/quiet-feed
+! License: MIT
+! Expires: 1 day
+!
+! Hiding rules only: no rule is aimed at an ad, and nothing here clicks or
+! runs a script. Written against invented sample pages; see the README for
+! what has been checked on the real site.
+
+x.com,twitter.com##[data-testid="sidebarColumn"] section:has([data-testid="trend"])
+x.com,twitter.com##[aria-label="Timeline: Trending now"]
+x.com,twitter.com##div[data-testid="cellInnerDiv"]:has([data-testid="trend"])
+! The feed under the search box on the Explore page
+x.com,twitter.com##[aria-label="Timeline: Explore"] div[data-testid="cellInnerDiv"]
+! List layout: the news box and the trends box beside the timeline. A box
+! that also holds the follow suggestions or the footer is not one of these
+! but something around them, and stays
+x.com,twitter.com##aside section:has(a[href*="/i/trending/"]):not(:has(a[href*="/i/connect_people"])):not(:has(nav))
+x.com,twitter.com##aside section:has(a[href*="src=trend_click"]):not(:has(a[href*="/i/connect_people"])):not(:has(nav))

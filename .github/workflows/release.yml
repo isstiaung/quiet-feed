@@ -1,0 +1,102 @@
+name: release
+
+# A tag like v2.0.1 publishes the helper as a zip and the lists as they are
+# at that tag: it moves the `live` branch, which people's browsers read.
+#
+# Two jobs. `build` runs the project's code (installs packages, runs the
+# tests, makes the zip) with a token that can only read. `publish` holds the
+# token that can write, and runs none of the project's code: it takes the
+# files `build` made, checks them, publishes them and moves `live`.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag must be a commit on main
+        # The checkout above fetched every branch, so origin/main is here.
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
+      - name: The "test" check must have passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" --jq '[.check_runs[] | select(.name == "test" and .conclusion == "success")] | length')
+          [ "$passed" -ge 1 ] || { echo "no passing \"test\" check for $GITHUB_SHA"; exit 1; }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm test
+      - name: The tag must match the helper's version
+        run: |
+          want="v$(node -p "require('./helper/manifest.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$want" ]; then echo "tag $GITHUB_REF_NAME, helper $want"; exit 1; fi
+      - name: The release notes must be for this version
+        run: grep -q "^# Quiet Feed ${GITHUB_REF_NAME#v}$" .github/RELEASE_NOTES.md || { echo "update .github/RELEASE_NOTES.md for $GITHUB_REF_NAME"; exit 1; }
+      - name: Zip the helper
+        run: |
+          mkdir -p dist
+          cp LICENSE helper/LICENSE
+          (cd helper && zip -r -X ../dist/quiet-feed-helper.zip . -x '.*')
+          rm helper/LICENSE
+          (cd dist && sha256sum quiet-feed-helper.zip > quiet-feed-helper.zip.sha256)
+          cp .github/RELEASE_NOTES.md dist/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release
+          path: dist
+      - name: The zip must match its checksum
+        run: cd dist && sha256sum --check quiet-feed-helper.zip.sha256
+      - name: Publish the lists
+        # Moves `live` to the tagged commit, or makes it the first time.
+        # Forward only: an older tag cannot take the lists back. If GitHub
+        # refuses (it can, when workflow files changed since `live` last
+        # moved), do it by hand: git push origin <tag>^{commit}:refs/heads/live
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/live" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/live" -f sha="$GITHUB_SHA" -F force=false >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/live -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          echo "live is now at $GITHUB_SHA"
+      - name: Publish the helper
+        # Last, so that running this job again after a failure above finds
+        # no release in its way.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/quiet-feed-helper.zip dist/quiet-feed-helper.zip.sha256 --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file dist/notes.md --verify-tag

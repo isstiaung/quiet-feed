@@ -1,0 +1,15 @@
+node_modules/
+.DS_Store
+*.swp
+.env
+.env.local
+.idea/
+.vscode/
+
+# Made while testing: a throwaway certificate, browser profiles, the built zip
+tests/.tmp/
+dist/
+
+# Pages saved from a logged-in feed hold other people's posts and names, so
+# they stay on your machine. Only the invented sample pages are committed.
+samples/local/

@@ -1,0 +1,19 @@
+! Title: Quiet Feed: Instagram, Stories
+! Description: Hides the stories row and the story rings around profile pictures
+! Homepage: https://github.com/isstiaung/quiet-feed
+! License: MIT
+! Expires: 1 day
+!
+! Hiding rules only: no rule is aimed at an ad, and nothing here clicks or
+! runs a script. Written against invented sample pages; see the README for
+! what has been checked on the real site.
+
+! The stories row: a list of profile pictures drawn on <canvas>
+www.instagram.com##div[role="menu"]:has(canvas)
+! Not a list of chats, comments, followers or search results, where one
+! picture may have a ring too: nothing with a link or a time in it, and
+! nothing in a window that opened over the page
+www.instagram.com##div[role="list"]:has(canvas):not([role="dialog"] *):not(:has(a[href])):not(:has(time))
+www.instagram.com##ul:has(li canvas[width]):not([role="dialog"] *):not(:has(a[href])):not(:has(time))
+! The ring around a profile picture on posts and profiles
+www.instagram.com##main header canvas

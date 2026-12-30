@@ -1,0 +1,11 @@
+! Title: Quiet Feed: Instagram, Explore link (computers only)
+! Description: Hides the Explore link in the menu. Not for phones, where the same link is the search button
+! Homepage: https://github.com/isstiaung/quiet-feed
+! License: MIT
+! Expires: 1 day
+!
+! Hiding rules only: no rule is aimed at an ad, and nothing here clicks or
+! runs a script. Written against invented sample pages; see the README for
+! what has been checked on the real site.
+
+www.instagram.com##a[href="/explore/"]

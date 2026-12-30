@@ -1,0 +1,38 @@
+name: Something shows that should be hidden, or the other way round
+description: A list misses on the real site, or hides too much
+labels: [rule]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove names and words that are not yours from anything you paste.
+  - type: dropdown
+    id: site
+    attributes:
+      label: Site
+      options: [Instagram, X]
+    validations:
+      required: true
+  - type: input
+    id: list
+    attributes:
+      label: Which list
+      placeholder: instagram-suggested.txt
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version, computer or phone
+      placeholder: Brave 1.101, computer
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you see, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: html
+    attributes:
+      label: The element's outerHTML
+      description: Right-click the element, Inspect, right-click the highlighted line, Copy, Copy outerHTML.
+      render: html

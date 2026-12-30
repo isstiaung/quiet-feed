@@ -1,0 +1,20 @@
+{
+  "name": "quiet-feed",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Hiding lists for Instagram and X, and a small helper extension for computers",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build-lists.js",
+    "check": "node scripts/build-lists.js --check",
+    "set-version": "node scripts/set-version.js",
+    "test": "node tests/run.js",
+    "test:brave": "node tests/brave.js"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
