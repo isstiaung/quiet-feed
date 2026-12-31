@@ -3,6 +3,13 @@
 Instagram and X without the parts built to keep you scrolling: no Reels, no
 "Suggested for you", no trends.
 
+https://github.com/user-attachments/assets/f65af63b-88bc-4621-a6d5-00b9b3debac3
+
+A 38-second video with no sound: an Instagram feed and an X timeline before
+and after four of the lists are added to Brave, then the helper sending a
+reel's address back to the feed and stopping at a daily time limit. The pages
+in it are sample pages we made up, not the real sites.
+
 **New.** The rules were written and tested on sample pages we made up, and
 tried briefly on the real sites; see
 [How far it has been checked](#how-far-it-has-been-checked).
